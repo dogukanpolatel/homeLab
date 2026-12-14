@@ -6,7 +6,7 @@ kubeconfig*
 *.key
 .env
 
-# Yerel Claude dosyaları
+# Local Claude files
 CLAUDE.md
 skills-lock.json
 .claude/

@@ -27,16 +27,16 @@ jobs:
         run: |
           set -o pipefail
 
-          # Varsayılan şemalar (Kubernetes) + CRD şemaları (Application, PodMonitor vb.)
+          # Default schemas (Kubernetes) + CRD schemas (Application, PodMonitor, etc.)
           SCHEMAS=(
             -schema-location default
             -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
           )
 
-          # Düz YAML klasörleri ve bootstrap/apps
+          # Plain YAML directories: bootstrap and apps
           kubeconform -strict -summary "${SCHEMAS[@]}" apps bootstrap
 
-          # Her manifests/<ad> klasörü: Kustomize varsa önce render et
+          # Each manifests/<name> directory: render with Kustomize first if present
           for d in manifests/*/; do
             if [ -f "$d/kustomization.yaml" ]; then
               kubectl kustomize "$d" | kubeconform -strict -summary "${SCHEMAS[@]}" -

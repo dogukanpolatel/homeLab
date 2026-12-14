@@ -1,5 +1,9 @@
-# ArgoCD'nin çalıştığı cluster'ı (in-cluster) etiketler; içinde kimlik bilgisi yok.
-# Oracle'ın cluster Secret'ı token içerdiği için Git'te değil (Sealed Secrets ile gelecek).
+# Labels the cluster ArgoCD runs in (in-cluster). Contains no credentials:
+# ArgoCD talks to in-cluster with its own ServiceAccount.
+# The labels let ApplicationSet cluster generators select this cluster.
+#
+# The Oracle cluster Secret holds a token, so it is NOT in Git (applied by hand).
+# Once Sealed Secrets is running, its encrypted version will live here.
 apiVersion: v1
 kind: Secret
 metadata:
