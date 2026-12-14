@@ -1,0 +1,17 @@
+# ArgoCD'nin çalıştığı cluster'ı (in-cluster) etiketler; içinde kimlik bilgisi yok.
+# Oracle'ın cluster Secret'ı token içerdiği için Git'te değil (Sealed Secrets ile gelecek).
+apiVersion: v1
+kind: Secret
+metadata:
+  name: cluster-ideapad
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: cluster
+    cluster: ideapad
+    role: workload
+type: Opaque
+stringData:
+  name: in-cluster
+  server: https://kubernetes.default.svc
+  config: |
+    {"tlsClientConfig":{"insecure":false}}
