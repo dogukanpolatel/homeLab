@@ -1,0 +1,7 @@
+# SealedSecrets only contain data encrypted with the cluster's public key.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Sealed secrets are encrypted"
+paths = ['''\.sealed\.yaml$''']
