@@ -1,0 +1,17 @@
+# ArgoCD UI on the tailnet: https://argocd.<tailnet>.ts.net
+# Port 443: the Tailscale proxy talks HTTPS to argocd-server (it serves its own
+# self-signed cert) and skips verification. The browser sees the tailnet cert.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: argocd
+spec:
+  ingressClassName: tailscale
+  defaultBackend:
+    service:
+      name: argocd-server
+      port:
+        number: 443
+  tls:
+    - hosts:
+        - argocd

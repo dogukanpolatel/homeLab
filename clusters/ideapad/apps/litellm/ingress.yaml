@@ -1,0 +1,15 @@
+# LiteLLM on the tailnet: https://litellm.<tailnet>.ts.net
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: litellm
+spec:
+  ingressClassName: tailscale
+  defaultBackend:
+    service:
+      name: litellm
+      port:
+        number: 4000
+  tls:
+    - hosts:
+        - litellm

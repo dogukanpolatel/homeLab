@@ -1,0 +1,8 @@
+# Extra resources for ArgoCD itself.
+# ArgoCD is installed by hand with Helm (bootstrap/argocd-values.yaml), so this
+# folder does not deploy ArgoCD; it only adds things next to it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: argocd
+resources:
+  - ingress.yaml
