@@ -43,11 +43,18 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /var/lib/postgresql/data
+  # Kubernetes fills in apiVersion, kind and volumeMode when it stores these
+  # templates. They are written out here so Git matches the cluster and ArgoCD
+  # does not show the StatefulSet as OutOfSync forever. Values must not change:
+  # volumeClaimTemplates cannot be updated on an existing StatefulSet.
   volumeClaimTemplates:
-    - metadata:
+    - apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
         name: data
       spec:
         accessModes: ["ReadWriteOnce"]
+        volumeMode: Filesystem
         resources:
           requests:
             storage: 2Gi
