@@ -35,6 +35,4 @@ grafana:
     existingSecret: grafana-admin
     userKey: admin-user
     passwordKey: admin-password
-  service:
-    type: NodePort
-    nodePort: 30300
+  # No NodePort: Grafana is reached through ingress.yaml (Tailscale) only.

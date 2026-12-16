@@ -51,6 +51,20 @@ helmCharts:                     # optional: a Helm chart
 - Prefix a folder with `_` to disable it (e.g. `clusters/ideapad/apps/_vllm`).
 - Deleting a folder removes the Application but not the running resources.
 
+## Access
+
+Nothing is exposed with NodePorts. Services are reached over the tailnet only,
+through Ingresses with `ingressClassName: tailscale`
+(operator in `clusters/ideapad/platform/tailscale`):
+
+| Service | URL | Ingress |
+|---|---|---|
+| ArgoCD | `https://argocd.<tailnet>.ts.net` | `clusters/ideapad/platform/argocd/ingress.yaml` |
+| Grafana | `https://grafana.<tailnet>.ts.net` | `clusters/ideapad/platform/monitoring/ingress.yaml` |
+| LiteLLM | `https://litellm.<tailnet>.ts.net` | `clusters/ideapad/apps/litellm/ingress.yaml` |
+
+To expose a new service, add an Ingress like these next to the app.
+
 ## Secrets
 
 Only SealedSecrets (`*.sealed.yaml`) are committed. Seal with the public cert of the
@@ -65,6 +79,7 @@ kubeseal --cert clusters/<cluster>/platform/sealed-secrets/sealing.crt --format 
 
 - k3s on both nodes; NVIDIA driver, toolkit and `nvidia` RuntimeClass on `ideapad`
 - ArgoCD: `helm install` with `bootstrap/argocd-values.yaml`, then `kubectl apply -f bootstrap/root.yaml`
+- Tailscale: `tagOwners` for `tag:k8s-operator` and `tag:k8s`, the OAuth client, HTTPS certificates
 - `argocd-manager` ServiceAccount + ClusterRoleBinding on `oracle`
 - `grafana-admin` Secret (not sealed yet)
 - Sealed Secrets private keys (backed up in a password manager)
