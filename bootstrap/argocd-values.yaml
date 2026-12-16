@@ -1,9 +1,7 @@
 dex:
   enabled: false
-server:
-  service:
-    type: NodePort
-    nodePortHttps: 30443
+# argocd-server stays ClusterIP (chart default). The UI is reached through
+# clusters/ideapad/platform/argocd/ingress.yaml (Tailscale).
 configs:
   cm:
     # Lets Kustomize render Helm charts (helmCharts: in kustomization.yaml).

@@ -73,12 +73,12 @@ apiVersion: v1
 kind: Service
 metadata:
   name: litellm
+# ClusterIP: reachable inside the cluster and, through ingress.yaml, on the tailnet.
 spec:
-  type: NodePort
+  type: ClusterIP
   selector:
     app: litellm
   ports:
     - name: http
       port: 4000
       targetPort: 4000
-      nodePort: 30400
