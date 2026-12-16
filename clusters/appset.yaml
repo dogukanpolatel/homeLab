@@ -7,14 +7,18 @@
 # Each app folder is a Kustomize folder and says everything about itself:
 # namespace, Helm chart + version + release name, values, extra files.
 #
-# No finalizer on purpose: deleting a folder (or this ApplicationSet) removes the
+# preserveResourcesOnDeletion: deleting a folder (or this ApplicationSet) removes the
 # Application but leaves the running resources and their data in place.
+# Without it ArgoCD adds resources-finalizer to every generated Application, and
+# deleting the Application would delete everything it deployed.
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
 metadata:
   name: clusters
   namespace: argocd
 spec:
+  syncPolicy:
+    preserveResourcesOnDeletion: true
   goTemplate: true
   goTemplateOptions: ["missingkey=error"]
   generators:
