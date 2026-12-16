@@ -1,0 +1,20 @@
+# Registers the cluster ArgoCD runs in (in-cluster) under the name "ideapad".
+# The name must match the folder name: the ApplicationSet uses the folder
+# clusters/ideapad/ as the destination cluster name.
+# Contains no credentials: ArgoCD talks to in-cluster with its own ServiceAccount.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: cluster-ideapad
+  namespace: argocd
+  labels:
+    argocd.argoproj.io/secret-type: cluster
+    cluster: ideapad
+    role: workload
+    gpu: nvidia
+type: Opaque
+stringData:
+  name: ideapad
+  server: https://kubernetes.default.svc
+  config: |
+    {"tlsClientConfig":{"insecure":false}}

@@ -1,0 +1,56 @@
+# One Application per app folder: clusters/<cluster>/<group>/<app>/
+#   - <cluster> picks the destination (its ArgoCD cluster name)
+#   - <group> is only for humans (platform, apps, ...)
+#   - Folders starting with "_" are disabled (e.g. clusters/ideapad/apps/_vllm)
+#   - Application name: <app>-<cluster>, e.g. litellm-ideapad
+#
+# Each app folder is a Kustomize folder and says everything about itself:
+# namespace, Helm chart + version + release name, values, extra files.
+#
+# No finalizer on purpose: deleting a folder (or this ApplicationSet) removes the
+# Application but leaves the running resources and their data in place.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: clusters
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: https://github.com/dogukanpolatel/homeLab.git
+        revision: master
+        directories:
+          - path: clusters/*/*/*
+          - path: clusters/*/*/_*
+            exclude: true
+  template:
+    metadata:
+      name: '{{.path.basename}}-{{index .path.segments 1}}'
+      labels:
+        cluster: '{{index .path.segments 1}}'
+        group: '{{index .path.segments 2}}'
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/dogukanpolatel/homeLab.git
+        targetRevision: master
+        path: '{{.path.path}}'
+      destination:
+        name: '{{index .path.segments 1}}'
+        namespace: '{{.path.basename}}'
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - ServerSideApply=true
+        # An app may sync before a CRD it needs exists (e.g. a SealedSecret
+        # before the sealed-secrets controller). Retrying fixes that.
+        retry:
+          limit: 10
+          backoff:
+            duration: 15s
+            factor: 2
+            maxDuration: 5m

@@ -1,0 +1,19 @@
+# Sealed Secrets controller for the ideapad cluster.
+# sealing.crt is this cluster's PUBLIC cert, used on your machine to seal secrets:
+#   kubeseal --cert clusters/ideapad/platform/sealed-secrets/sealing.crt --format yaml < secret.yaml > x.sealed.yaml
+# It is not deployed; ArgoCD ignores it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: kube-system
+helmCharts:
+  - name: sealed-secrets
+    repo: https://bitnami.github.io/sealed-secrets
+    version: 2.22.0
+    # Must not change: the Deployment selector contains the release name,
+    # and the controller's private keys live in kube-system.
+    releaseName: sealed-secrets-ideapad
+    namespace: kube-system
+    # Same Kubernetes version ArgoCD would pass to Helm; charts change output by version.
+    kubeVersion: v1.36.5
+    valuesFile: values.yaml
+    includeCRDs: true

@@ -1,3 +1,8 @@
+# Registers the oracle cluster with ArgoCD: address, token and CA (encrypted).
+# The Secret this becomes lives on IDEAPAD (in ArgoCD's namespace), not on oracle,
+# so it is sealed with ideapad's cert:
+#   clusters/ideapad/platform/sealed-secrets/sealing.crt
+# Labels under spec.template.metadata are not encrypted and can be edited.
 ---
 apiVersion: bitnami.com/v1alpha1
 kind: SealedSecret

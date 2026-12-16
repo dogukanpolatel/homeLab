@@ -1,0 +1,11 @@
+# LiteLLM: the LLM gateway every agent goes through, with its Postgres.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: litellm
+resources:
+  - namespace.yaml
+  - litellm-secrets.sealed.yaml
+  - configmap.yaml
+  - postgres.yaml
+  - deployment.yaml
+  - podmonitor.yaml
