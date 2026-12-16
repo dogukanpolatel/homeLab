@@ -1,0 +1,15 @@
+# NVIDIA GPU metrics (temperature, VRAM, utilization, power) for Prometheus.
+# Runs in the monitoring namespace, which the monitoring app owns.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+helmCharts:
+  - name: dcgm-exporter
+    repo: https://nvidia.github.io/dcgm-exporter/helm-charts
+    version: 4.8.4
+    # Must not change: the DaemonSet selector contains the release name.
+    releaseName: dcgm-exporter
+    namespace: monitoring
+    # Same Kubernetes version ArgoCD would pass to Helm; charts change output by version.
+    kubeVersion: v1.36.5
+    valuesFile: values.yaml

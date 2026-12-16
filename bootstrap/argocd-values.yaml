@@ -1,0 +1,11 @@
+dex:
+  enabled: false
+server:
+  service:
+    type: NodePort
+    nodePortHttps: 30443
+configs:
+  cm:
+    # Lets Kustomize render Helm charts (helmCharts: in kustomization.yaml).
+    # Every app folder under clusters/ is a Kustomize folder.
+    kustomize.buildOptions: --enable-helm

@@ -1,6 +1,0 @@
-dex:
-  enabled: false
-server:
-  service:
-    type: NodePort
-    nodePortHttps: 30443

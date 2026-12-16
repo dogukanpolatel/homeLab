@@ -1,3 +1,9 @@
+# The only Application applied by hand.
+# It reads three kinds of files under clusters/:
+#   appset.yaml                          turns every app folder into an Application
+#   <cluster>/argocd-cluster.yaml        registers a cluster with ArgoCD
+#   <cluster>/argocd-cluster.sealed.yaml same, encrypted (holds a token)
+# App folders themselves are read by the ApplicationSet, not by root.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -8,9 +14,10 @@ spec:
   source:
     repoURL: https://github.com/dogukanpolatel/homeLab.git
     targetRevision: master
-    path: apps
+    path: clusters
     directory:
       recurse: true
+      include: '{appset.yaml,*/argocd-cluster.yaml,*/argocd-cluster.sealed.yaml}'
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd

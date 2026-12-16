@@ -33,16 +33,22 @@ jobs:
             -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
           )
 
-          # Plain YAML directories: bootstrap and apps
-          kubeconform -strict -summary "${SCHEMAS[@]}" apps bootstrap
+          # Files root syncs: bootstrap, the ApplicationSet, cluster registrations
+          kubeconform -strict -summary "${SCHEMAS[@]}" \
+            bootstrap/root.yaml clusters/appset.yaml clusters/*/argocd-cluster*.yaml
 
-          # Each manifests/<name> directory: render with Kustomize first if present
-          for d in manifests/*/; do
+          # Every app folder clusters/<cluster>/<group>/<app>/ (disabled "_" ones too).
+          # Kustomize folders are rendered first, Helm charts included.
+          # CRDs are skipped: there is no schema for CustomResourceDefinition itself.
+          for d in clusters/*/*/*/; do
+            echo "::group::$d"
             if [ -f "$d/kustomization.yaml" ]; then
-              kubectl kustomize "$d" | kubeconform -strict -summary "${SCHEMAS[@]}" -
+              kubectl kustomize --enable-helm "$d" \
+                | kubeconform -strict -summary -skip CustomResourceDefinition "${SCHEMAS[@]}" -
             else
               kubeconform -strict -summary "${SCHEMAS[@]}" "$d"
             fi
+            echo "::endgroup::"
           done
 
   secrets:
