@@ -1,0 +1,24 @@
+# The OAuth Secret is not created by the chart (oauth.clientSecret is empty).
+# It comes from operator-oauth.sealed.yaml in this folder.
+
+operatorConfig:
+  # Name of the operator's own device on the tailnet.
+  # Includes the cluster so a second operator (oracle) does not clash.
+  hostname: ideapad-k8s-operator
+  # Must be the exact tag the OAuth client was created with.
+  defaultTags:
+    - "tag:k8s-operator"
+  image:
+    # The chart pins the image tag to its own version, so no pull on every restart.
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+# Every proxy the operator creates (one per Ingress) joins the tailnet with this tag.
+# tag:k8s-operator must own tag:k8s in the tailnet policy file.
+proxyConfig:
+  defaultTags: "tag:k8s"
