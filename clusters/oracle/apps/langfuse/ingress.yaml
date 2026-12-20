@@ -1,0 +1,16 @@
+# Langfuse on the tailnet: https://langfuse.<tailnet>.ts.net
+# UI for you, and the ingest API LiteLLM on ideapad sends traces to.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: langfuse
+spec:
+  ingressClassName: tailscale
+  defaultBackend:
+    service:
+      name: langfuse-web
+      port:
+        number: 3000
+  tls:
+    - hosts:
+        - langfuse

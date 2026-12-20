@@ -5,7 +5,7 @@ GitOps repo for a two-cluster homelab, managed by ArgoCD running on `ideapad`.
 | Cluster | Hardware | Role |
 |---|---|---|
 | `ideapad` | x86, 16 GB, GTX 1650 Ti (4 GB) | Workloads: LiteLLM, agents, GPU |
-| `oracle` | arm64, 2 vCPU, 12 GB | Ops: observability (Langfuse, OTel) |
+| `oracle` | arm64, 2 vCPU, 12 GB | Ops: traces and evals (Langfuse), kept apart from the workloads they observe |
 
 Clusters reach each other over Tailscale.
 
@@ -62,6 +62,7 @@ through Ingresses with `ingressClassName: tailscale`
 | ArgoCD | `https://argocd.<tailnet>.ts.net` | `clusters/ideapad/platform/argocd/ingress.yaml` |
 | Grafana | `https://grafana.<tailnet>.ts.net` | `clusters/ideapad/platform/monitoring/ingress.yaml` |
 | LiteLLM | `https://litellm.<tailnet>.ts.net` | `clusters/ideapad/apps/litellm/ingress.yaml` |
+| Langfuse | `https://langfuse.<tailnet>.ts.net` | `clusters/oracle/apps/langfuse/ingress.yaml` |
 
 To expose a new service, add an Ingress like these next to the app.
 
