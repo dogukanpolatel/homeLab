@@ -1,0 +1,19 @@
+# No cert-manager on oracle (2 vCPU): run the operator without its admission webhook.
+# The webhook only validates CRs and fills defaults; the one default we rely on
+# (systemLogsTTLDays) is set explicitly in clusters/oracle/apps/langfuse.
+certManager:
+  enabled: false
+webhook:
+  enabled: false
+
+# Nothing scrapes oracle yet. The secure endpoint would also need cert-manager.
+metrics:
+  enabled: false
+
+manager:
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
