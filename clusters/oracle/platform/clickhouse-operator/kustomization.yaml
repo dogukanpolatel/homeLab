@@ -1,0 +1,19 @@
+# ClickHouse operator for the oracle cluster.
+# Installs the ClickHouseCluster / KeeperCluster CRDs and the controller that turns
+# them into StatefulSets. Langfuse (clusters/oracle/apps/langfuse) creates one of each.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: clickhouse-operator
+resources:
+  - namespace.yaml
+helmCharts:
+  - name: clickhouse-operator-helm
+    repo: oci://ghcr.io/clickhouse
+    # Version the Langfuse chart documents as its prerequisite.
+    version: 0.0.9
+    # Must not change: the Deployment selector contains the release name.
+    releaseName: clickhouse-operator
+    namespace: clickhouse-operator
+    # Same Kubernetes version ArgoCD would pass to Helm; charts change output by version.
+    kubeVersion: v1.36.5
+    valuesFile: values.yaml

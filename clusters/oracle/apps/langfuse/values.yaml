@@ -1,0 +1,177 @@
+# Langfuse v4 on oracle (arm64, 2 vCPU, 11 GB): LLM traces and evals.
+#
+# Every credential comes from the Secret "langfuse" (langfuse-secrets.sealed.yaml).
+# ArgoCD renders with `helm template`, where the chart cannot look up existing Secrets,
+# so anything left for the chart to generate would get a new random value on every sync
+# (a new salt breaks all API keys, a new encryptionKey makes stored data unreadable).
+#
+# Sizing: requests are kept small because the scheduler places pods by requests,
+# and oracle has only 2 cores for everything. Limits cap what one pod can take.
+
+langfuse:
+  encryptionKey:
+    secretKeyRef:
+      name: langfuse
+      key: encryption-key
+  salt:
+    secretKeyRef:
+      name: langfuse
+      key: salt
+  nextauth:
+    # Replaced in kustomization.yaml with the value from the Secret (key nextauth-url),
+    # so the tailnet name stays out of Git.
+    url: http://localhost:3000
+    secret:
+      secretKeyRef:
+        name: langfuse
+        key: nextauth-secret
+
+  features:
+    telemetryEnabled: false
+    # Only the user created below; nobody else can register.
+    signUpDisabled: true
+
+  # Headless init: on first start Langfuse creates the org, the project with fixed API keys,
+  # and the admin user. LiteLLM gets the same project keys, so nothing is clicked in the UI.
+  additionalEnv:
+    - name: LANGFUSE_INIT_ORG_ID
+      value: homelab
+    - name: LANGFUSE_INIT_ORG_NAME
+      value: homelab
+    - name: LANGFUSE_INIT_PROJECT_ID
+      value: agents
+    - name: LANGFUSE_INIT_PROJECT_NAME
+      value: agents
+    - name: LANGFUSE_INIT_PROJECT_PUBLIC_KEY
+      valueFrom:
+        secretKeyRef:
+          name: langfuse
+          key: init-project-public-key
+    - name: LANGFUSE_INIT_PROJECT_SECRET_KEY
+      valueFrom:
+        secretKeyRef:
+          name: langfuse
+          key: init-project-secret-key
+    - name: LANGFUSE_INIT_USER_EMAIL
+      valueFrom:
+        secretKeyRef:
+          name: langfuse
+          key: init-user-email
+    - name: LANGFUSE_INIT_USER_NAME
+      value: admin
+    - name: LANGFUSE_INIT_USER_PASSWORD
+      valueFrom:
+        secretKeyRef:
+          name: langfuse
+          key: init-user-password
+
+  image:
+    # The chart default is Always: a registry round trip on every restart.
+    pullPolicy: IfNotPresent
+
+  web:
+    image:
+      # Docker Hub; the image is multi-arch (amd64 + arm64).
+      registry: docker.io
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        memory: 1536Mi
+  worker:
+    image:
+      registry: docker.io
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        memory: 1536Mi
+
+postgresql:
+  auth:
+    existingSecret: langfuse
+    secretKeys:
+      adminPasswordKey: postgresql-password
+      userPasswordKey: postgresql-password
+  # The groundhog2k sub-chart reads POSTGRES_* / USERDB_* from the same Secret.
+  settings:
+    existingSecret: langfuse
+  userDatabase:
+    existingSecret: langfuse
+  storage:
+    requestedSize: 5Gi
+    className: local-path
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+clickhouse:
+  # The CRDs come from clusters/oracle/platform/clickhouse-operator; `helm template`
+  # cannot see the cluster, so skip the chart's preflight check.
+  crdCheck: false
+  auth:
+    existingSecret: langfuse
+    existingSecretKey: clickhouse-password
+  cluster:
+    replicas: 1
+    storage:
+      size: 20Gi
+      className: local-path
+    resources:
+      requests:
+        cpu: 300m
+        memory: 1Gi
+      limits:
+        memory: 3Gi
+  keeper:
+    # One node: no HA, but a Keeper is required even for a single ClickHouse replica.
+    replicas: 1
+    storage:
+      size: 2Gi
+      className: local-path
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        memory: 512Mi
+
+redis:
+  auth:
+    existingSecret: langfuse
+    existingSecretPasswordKey: redis-password
+    # Valkey ACL: the key name is the user name ("default").
+    usersExistingSecret: langfuse
+  dataStorage:
+    requestedSize: 1Gi
+    className: local-path
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+s3:
+  auth:
+    existingSecret: langfuse
+    rootUserSecretKey: s3-user
+    rootPasswordSecretKey: s3-password
+  allInOne:
+    s3:
+      # SeaweedFS IAM config JSON, key seaweedfs_s3_config.
+      existingConfigSecret: langfuse
+    data:
+      size: 10Gi
+      storageClass: local-path
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        memory: 512Mi

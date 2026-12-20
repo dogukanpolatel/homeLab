@@ -1,0 +1,80 @@
+# Langfuse: traces and evals for the agents (agents run on ideapad, Langfuse here).
+# Needs clusters/oracle/platform/clickhouse-operator for the ClickHouse CRDs.
+#
+# langfuse-secrets.sealed.yaml is the Secret "langfuse" with every credential,
+# sealed with clusters/oracle/platform/sealed-secrets/sealing.crt.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: langfuse
+resources:
+  - namespace.yaml
+  - langfuse-secrets.sealed.yaml
+  - ingress.yaml
+helmCharts:
+  - name: langfuse
+    repo: oci://ghcr.io/langfuse/langfuse-k8s/charts
+    version: 2.4.1
+    # Must not change: resource names and selectors contain the release name.
+    releaseName: langfuse
+    namespace: langfuse
+    # Same Kubernetes version ArgoCD would pass to Helm; charts change output by version.
+    kubeVersion: v1.36.5
+    valuesFile: values.yaml
+    # Leaves out the chart's `helm test` pod, which ArgoCD would deploy like any other resource.
+    skipTests: true
+patches:
+  # NEXTAUTH_URL is the public URL (https://langfuse.<tailnet>.ts.net), used for login
+  # redirects. Read it from the Secret instead of values.yaml to keep the tailnet name out of Git.
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: langfuse-web
+        namespace: langfuse
+      spec:
+        template:
+          spec:
+            containers:
+              - name: langfuse-web
+                env:
+                  - name: NEXTAUTH_URL
+                    value: null
+                    valueFrom:
+                      secretKeyRef:
+                        name: langfuse
+                        key: nextauth-url
+  - patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: langfuse-worker
+        namespace: langfuse
+      spec:
+        template:
+          spec:
+            containers:
+              - name: langfuse-worker
+                env:
+                  - name: NEXTAUTH_URL
+                    value: null
+                    valueFrom:
+                      secretKeyRef:
+                        name: langfuse
+                        key: nextauth-url
+  # Bound ClickHouse's own system log tables (query_log, ...), which share the data volume.
+  # The operator's webhook would default this to 30 days; the webhook is off on oracle.
+  - target:
+      kind: ClickHouseCluster
+    patch: |-
+      - op: add
+        path: /spec/settings/systemLogsTTLDays
+        value: 7
+  # SeaweedFS renders SFTP credentials even though SFTP is not started in allInOne mode.
+  # As a Helm hook it would be recreated with new random passwords on every sync.
+  - patch: |-
+      $patch: delete
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: langfuse-s3-sftp-secret
+        namespace: langfuse
