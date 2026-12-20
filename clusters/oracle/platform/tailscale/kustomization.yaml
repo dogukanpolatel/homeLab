@@ -1,0 +1,24 @@
+# Tailscale Kubernetes Operator for the oracle cluster.
+# Same setup as clusters/ideapad/platform/tailscale, with its own operator device.
+# Ingresses with ingressClassName: tailscale become devices on the tailnet,
+# reachable as https://<name>.<tailnet>.ts.net with a real Let's Encrypt cert.
+#
+# operator-oauth.sealed.yaml holds the OAuth client (client_id, client_secret).
+# It must be sealed with THIS cluster's cert (clusters/oracle/platform/sealed-secrets/sealing.crt);
+# a secret sealed for ideapad cannot be decrypted here.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: tailscale
+resources:
+  - namespace.yaml
+  - operator-oauth.sealed.yaml
+helmCharts:
+  - name: tailscale-operator
+    repo: https://pkgs.tailscale.com/helmcharts
+    version: 1.106.6
+    # Must not change: the Deployment selector contains the release name.
+    releaseName: tailscale-operator
+    namespace: tailscale
+    # Same Kubernetes version ArgoCD would pass to Helm; charts change output by version.
+    kubeVersion: v1.36.5
+    valuesFile: values.yaml

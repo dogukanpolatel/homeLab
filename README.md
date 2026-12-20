@@ -55,7 +55,7 @@ helmCharts:                     # optional: a Helm chart
 
 Nothing is exposed with NodePorts. Services are reached over the tailnet only,
 through Ingresses with `ingressClassName: tailscale`
-(operator in `clusters/ideapad/platform/tailscale`):
+(one operator per cluster, in `clusters/<cluster>/platform/tailscale`):
 
 | Service | URL | Ingress |
 |---|---|---|
@@ -79,7 +79,7 @@ kubeseal --cert clusters/<cluster>/platform/sealed-secrets/sealing.crt --format 
 
 - k3s on both nodes; NVIDIA driver, toolkit and `nvidia` RuntimeClass on `ideapad`
 - ArgoCD: `helm install` with `bootstrap/argocd-values.yaml`, then `kubectl apply -f bootstrap/root.yaml`
-- Tailscale: `tagOwners` for `tag:k8s-operator` and `tag:k8s`, the OAuth client, HTTPS certificates
+- Tailscale: `tagOwners` for `tag:k8s-operator` and `tag:k8s`, one OAuth client per cluster, HTTPS certificates
 - `argocd-manager` ServiceAccount + ClusterRoleBinding on `oracle`
 - `grafana-admin` Secret (not sealed yet)
 - Sealed Secrets private keys (backed up in a password manager)
