@@ -47,6 +47,22 @@ spec:
                 secretKeyRef:
                   name: litellm-secrets
                   key: DEEPSEEK_API_KEY
+            - name: LANGFUSE_PUBLIC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: LANGFUSE_PUBLIC_KEY
+            - name: LANGFUSE_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: LANGFUSE_SECRET_KEY
+            # https://langfuse.<tailnet>.ts.net, kept in the Secret so the tailnet name stays out of Git.
+            - name: LANGFUSE_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: litellm-secrets
+                  key: LANGFUSE_HOST
           readinessProbe:
             httpGet:
               path: /health/readiness
