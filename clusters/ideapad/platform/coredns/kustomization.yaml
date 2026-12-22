@@ -1,0 +1,6 @@
+# CoreDNS itself is installed and managed by k3s; this only adds the extra config.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: kube-system
+resources:
+  - coredns-custom.yaml

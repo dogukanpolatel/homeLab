@@ -1,0 +1,16 @@
+# Extra CoreDNS config. k3s's Corefile imports *.server keys from this ConfigMap.
+#
+# Pods ask CoreDNS for names, and CoreDNS does not know tailnet names. Send
+# everything under ts.net to MagicDNS (100.100.100.100), which the node's
+# tailscaled answers, so pods can call https://<name>.<tailnet>.ts.net.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: coredns-custom
+data:
+  tailnet.server: |
+    ts.net:53 {
+        errors
+        cache 30
+        forward . 100.100.100.100
+    }
