@@ -15,9 +15,6 @@ cost, measured quality and a tested recovery path, before adding more agents.
 - **Failure is tested, not assumed.** Each milestone includes fault injection.
 - **Autonomy is earned.** An agent gets write access only after its quality and limits are proven.
 
-Design decisions are recorded in `docs/adr/`, experiment results in `docs/experiments/`,
-and operating procedures in `docs/runbooks/`.
-
 ## Architecture and enterprise equivalents
 
 | Concern | Implementation | Enterprise equivalent | Known gap |
@@ -66,7 +63,7 @@ and operating procedures in `docs/runbooks/`.
 - Enterprise practice: disaster recovery with an RPO and RTO, cost showback per team
 
 **Acceptance criteria:** a deleted database is restored from backup, and the measured
-recovery time and data loss are recorded in a runbook.
+recovery time and data loss are recorded here.
 
 ### 2. Ops agent v1
 
@@ -135,17 +132,17 @@ rolled back through Git with the recovery time recorded.
 - [ ] Timeouts, bounded retries and a fallback model
 - [ ] Limits on steps, tokens and spend per task
 - [ ] Fault injection: provider outage, added latency, agent loop, node restart, full disk
-- [ ] Alerts and a runbook for each failure mode
+- [ ] An alert for each failure mode
 
 **Engineering scope**
 
 - Kubernetes: pod and node failure handling
 - Networking: latency, connection failures, retry behaviour
 - LLMOps: model routing, caching, cost per task
-- Enterprise practice: incident response, blameless postmortems, error budgets, FinOps
+- Enterprise practice: incident response, error budgets, FinOps
 
-**Acceptance criteria:** every injected fault triggers its alert and is resolved with its
-runbook, and at least one has a full postmortem.
+**Acceptance criteria:** every injected fault triggers its alert, and the service recovers
+within a defined time without exceeding its budget.
 
 ### 6. Security hardening
 
