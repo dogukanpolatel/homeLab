@@ -9,6 +9,8 @@ GitOps repo for a two-cluster homelab, managed by ArgoCD running on `ideapad`.
 
 Clusters reach each other over Tailscale.
 
+Where this is going, and what each part corresponds to in a company: [docs/roadmap.md](docs/roadmap.md).
+
 ## Layout
 
 ```
