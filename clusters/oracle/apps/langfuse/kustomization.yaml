@@ -78,3 +78,19 @@ patches:
       metadata:
         name: langfuse-s3-sftp-secret
         namespace: langfuse
+  # Kubernetes fills in these three fields when it stores the StatefulSet, and the chart
+  # leaves them out, so ArgoCD would show it as OutOfSync forever. They only restate the
+  # defaults: volumeClaimTemplates cannot be changed on an existing StatefulSet.
+  - target:
+      kind: StatefulSet
+      name: langfuse-postgresql
+    patch: |-
+      - op: add
+        path: /spec/volumeClaimTemplates/0/apiVersion
+        value: v1
+      - op: add
+        path: /spec/volumeClaimTemplates/0/kind
+        value: PersistentVolumeClaim
+      - op: add
+        path: /spec/volumeClaimTemplates/0/spec/volumeMode
+        value: Filesystem
