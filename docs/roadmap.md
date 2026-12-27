@@ -34,7 +34,7 @@ cost, measured quality and a tested recovery path, before adding more agents.
 
 | # | Milestone | Outcome | Status |
 |---|---|---|---|
-| 1 | Platform foundation | Recoverable platform with per-agent access control | In progress |
+| 1 | Platform foundation | Private, GitOps-managed platform with per-agent access control | In progress |
 | 2 | Ops agent v1 | Read-only agent that diagnoses cluster failures | Planned |
 | 3 | Evaluation pipeline | Reproducible quality, latency and cost baseline | Planned |
 | 4 | Release lifecycle | Gated releases with rollback | Planned |
@@ -49,21 +49,20 @@ cost, measured quality and a tested recovery path, before adding more agents.
 - [x] GitOps for both clusters
 - [x] Private ingress over the tailnet, no NodePorts
 - [x] LLM gateway with tracing to Langfuse
-- [ ] Backup and restore procedure for the Sealed Secrets keys
+- [x] Backup of the Sealed Secrets keys outside the clusters
 - [ ] Node administration over the tailnet only
-- [ ] LiteLLM teams with one budgeted key per agent
-- [ ] Postgres on CloudNativePG with scheduled backups and pgvector
+- [x] LiteLLM teams with one budgeted key per agent
 - [ ] Alerting through Alertmanager
 
 **Engineering scope**
 
-- Kubernetes: operators, stateful workloads, backup and restore
+- Kubernetes: operators, stateful workloads
 - Networking: host firewall, private ingress
 - LLMOps: key management, budgets, model access policy
-- Enterprise practice: disaster recovery with an RPO and RTO, cost showback per team
+- Enterprise practice: private administration, cost showback per team
 
-**Acceptance criteria:** a deleted database is restored from backup, and the measured
-recovery time and data loss are recorded here.
+**Acceptance criteria:** an agent key is refused outside its model list and budget, and a
+failing pod raises an alert.
 
 ### 2. Ops agent v1
 
@@ -189,6 +188,9 @@ traced from alert to deployment.
   against the hosted model with the milestone 3 pipeline
 - **RAG service:** retrieval over platform documentation, with retrieval quality evaluated
   separately from answer quality
+- **Database backups:** Postgres on CloudNativePG with continuous backup to object storage
+  and pgvector, plus a measured restore (RPO and RTO). Until then, LiteLLM teams, keys and
+  spend history are lost if the `ideapad` disk fails and have to be recreated
 
 ## Out of scope
 
