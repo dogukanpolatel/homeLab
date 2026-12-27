@@ -1,0 +1,122 @@
+import json
+import os
+import sys
+import uuid
+
+from kubernetes import client
+from openai import OpenAI
+
+MODEL = "deepseek-flash"
+MAX_STEPS = 8
+
+SYSTEM = """You are a read-only Kubernetes Ops agent.
+Find the root cause using the tools. Never guess: every claim needs evidence from a tool.
+If the evidence is not enough, say what is missing.
+Answer in the user's language: cause, evidence, suggested fix."""
+
+llm = OpenAI(
+    base_url=os.environ["LITELLM_URL"] + "/v1",
+    api_key=os.environ["OPS_KEY"],
+    timeout=60,
+)
+
+conf = client.Configuration()
+conf.host = os.environ["K8S_HOST"]
+conf.ssl_ca_cert = os.environ["K8S_CA"]
+conf.api_key = {"authorization": "Bearer " + os.environ["K8S_TOKEN"]}
+k8s = client.CoreV1Api(client.ApiClient(conf))
+
+
+# --- Tools: plain functions that return text ---
+
+def list_pods(namespace):
+    lines = []
+    for p in k8s.list_namespaced_pod(namespace).items:
+        for c in p.status.container_statuses or []:
+            now = c.state.waiting or c.state.terminated
+            last = c.last_state.terminated
+            lines.append(
+                f"{p.metadata.name} container={c.name} ready={c.ready} "
+                f"restarts={c.restart_count} state={now.reason if now else 'Running'} "
+                f"last_exit={f'{last.reason} code={last.exit_code}' if last else 'none'}"
+            )
+    return "\n".join(lines) or "no pods with a started container"
+
+
+def get_events(namespace, name):
+    events = k8s.list_namespaced_event(
+        namespace, field_selector=f"involvedObject.name={name}"
+    ).items
+    return "\n".join(f"{e.type} {e.reason}: {e.message}" for e in events) or "no events"
+
+
+FUNCTIONS = {"list_pods": list_pods, "get_events": get_events}
+
+
+# --- What the model sees: name, purpose and arguments of each tool ---
+
+def tool(name, description, *args):
+    return {
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": description,
+            "parameters": {
+                "type": "object",
+                "properties": {a: {"type": "string"} for a in args},
+                "required": list(args),
+            },
+        },
+    }
+
+
+TOOLS = [
+    tool("list_pods", "Status, restarts and last exit of every pod in a namespace", "namespace"),
+    tool("get_events", "Kubernetes events of one pod", "namespace", "name"),
+]
+
+
+def run_tool(call):
+    try:
+        args = json.loads(call.function.arguments)
+        result = FUNCTIONS[call.function.name](**args)
+    except Exception as e:  # the model sees the error and can try something else
+        result = f"ERROR {type(e).__name__}: {str(e)[:300]}"
+    print(f"  [tool] {call.function.name}({call.function.arguments}) -> {len(result)} chars")
+    return result[-6000:]
+
+
+# --- The agent loop ---
+
+def ask(question):
+    session = str(uuid.uuid4())
+    messages = [
+        {"role": "system", "content": SYSTEM},
+        {"role": "user", "content": question},
+    ]
+    for step in range(1, MAX_STEPS + 1):
+        reply = llm.chat.completions.create(
+            model=MODEL,
+            messages=messages,
+            tools=TOOLS,
+            extra_body={"metadata": {
+                "trace_name": f"ops-agent step {step}",
+                "session_id": session,
+                "trace_user_id": "ops-agent",
+            }},
+        ).choices[0].message
+
+        # Send the whole message back: DeepSeek rejects it without its reasoning_content.
+        messages.append(reply.model_dump(exclude_none=True))
+
+        if not reply.tool_calls:
+            return reply.content
+        for call in reply.tool_calls:
+            messages.append(
+                {"role": "tool", "tool_call_id": call.id, "content": run_tool(call)}
+            )
+    return f"Stopped: no answer after {MAX_STEPS} steps."
+
+
+if __name__ == "__main__":
+    print(ask(sys.argv[1]))

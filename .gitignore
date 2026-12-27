@@ -6,6 +6,10 @@ kubeconfig*
 *.key
 .env
 
+# Python
+.venv/
+__pycache__/
+
 # Local Claude files
 CLAUDE.md
 skills-lock.json

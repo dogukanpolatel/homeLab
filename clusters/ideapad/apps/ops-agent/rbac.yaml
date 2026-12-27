@@ -1,0 +1,36 @@
+# Identity of the Ops agent in Kubernetes: what it may see, nothing it may change.
+#
+# Not listed on purpose: secrets, configmaps, pods/exec, and every write verb.
+# RBAC only allows, so whatever is missing here is denied.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ops-agent
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: ops-agent-read
+rules:
+  - apiGroups: [""]
+    resources: [namespaces, nodes, pods, pods/log, events, services, persistentvolumeclaims]
+    verbs: [get, list]
+  - apiGroups: [apps]
+    resources: [deployments, replicasets, statefulsets, daemonsets]
+    verbs: [get, list]
+  - apiGroups: [batch]
+    resources: [jobs, cronjobs]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: ops-agent-read
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: ops-agent-read
+subjects:
+  - kind: ServiceAccount
+    name: ops-agent
+    namespace: ops-agent

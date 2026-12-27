@@ -1,0 +1,8 @@
+# Ops agent: explains cluster failures, read-only.
+# Only its identity for now; the Deployment comes once the agent runs well locally.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ops-agent
+resources:
+  - namespace.yaml
+  - rbac.yaml
