@@ -50,7 +50,23 @@ def get_events(namespace, name):
     return "\n".join(f"{e.type} {e.reason}: {e.message}" for e in events) or "no events"
 
 
-FUNCTIONS = {"list_pods": list_pods, "get_events": get_events}
+def get_logs(namespace, name):
+    parts = []
+    for c in k8s.read_namespaced_pod(name, namespace).status.container_statuses or []:
+        runs = []
+        if c.state.running or c.state.terminated:
+            runs.append(("current run", False))
+        if c.last_state.terminated:  # it restarted: the reason is in the run before
+            runs.append(("previous run", True))
+        for label, previous in runs:
+            text = k8s.read_namespaced_pod_log(
+                name, namespace, container=c.name, previous=previous, tail_lines=100
+            )
+            parts.append(f"--- {c.name}, {label} ---\n{(text or 'empty')[-2500:]}")
+    return "\n".join(parts) or "no logs: no container has started yet"
+
+
+FUNCTIONS = {"list_pods": list_pods, "get_events": get_events, "get_logs": get_logs}
 
 
 # --- What the model sees: name, purpose and arguments of each tool ---
@@ -73,6 +89,8 @@ def tool(name, description, *args):
 TOOLS = [
     tool("list_pods", "Status, restarts and last exit of every pod in a namespace", "namespace"),
     tool("get_events", "Kubernetes events of one pod", "namespace", "name"),
+    tool("get_logs", "Last log lines of one pod, including the run before a crash. "
+         "Use it when a container exits with an error", "namespace", "name"),
 ]
 
 
