@@ -8,9 +8,9 @@ on:
     paths:
       - agents/ops-agent/**
 
-# Allowed to: read the code, write the image
+# Allowed to: push a branch, write the image
 permissions:
-  contents: read
+  contents: write
   packages: write
 
 jobs:
@@ -27,3 +27,13 @@ jobs:
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
           docker push ghcr.io/dogukanpolatel/ops-agent:${{ github.sha }}
+
+      # master only takes pull requests: push a branch, merging it deploys the image
+      - name: Push a deploy branch
+        run: |
+          git switch -c deploy/ops-agent-${{ github.sha }}
+          sed -i "s|image: ghcr.io/dogukanpolatel/ops-agent.*|image: ghcr.io/dogukanpolatel/ops-agent:${{ github.sha }}|" clusters/ideapad/apps/ops-agent/deployment.yaml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Deploy ops-agent ${{ github.sha }}"
+          git push origin HEAD
