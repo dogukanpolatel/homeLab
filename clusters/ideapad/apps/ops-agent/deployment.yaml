@@ -16,8 +16,7 @@ spec:
       serviceAccountName: ops-agent
       containers:
         - name: ops-agent
-          # New image: kubectl -n ops-agent rollout restart deploy/ops-agent
-          image: ghcr.io/dogukanpolatel/ops-agent:latest
+          image: ghcr.io/dogukanpolatel/ops-agent@sha256:086b195c75bd867abf908dcee832dd0936646e8b0b0023042ce32422043f5b7d
           ports:
             - containerPort: 8080
           env:
