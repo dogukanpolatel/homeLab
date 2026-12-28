@@ -1,0 +1,58 @@
+name: ops-agent image
+
+# Pull request: build and start the image, nothing is published.
+# Push to master: the same, then publish to ghcr.io/dogukanpolatel/ops-agent.
+on:
+  pull_request:
+    paths:
+      - agents/ops-agent/**
+      - .github/workflows/ops-agent.yaml
+  push:
+    branches:
+      - master
+    paths:
+      - agents/ops-agent/**
+      - .github/workflows/ops-agent.yaml
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  # The commit is the version: any running image can be traced back to its code.
+  IMAGE: ghcr.io/dogukanpolatel/ops-agent:${{ github.sha }}
+
+jobs:
+  image:
+    name: Build image
+    # amd64, like ideapad
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Build
+        run: |
+          docker build \
+            --label org.opencontainers.image.source=https://github.com/${{ github.repository }} \
+            --label org.opencontainers.image.revision=${{ github.sha }} \
+            -t "$IMAGE" agents/ops-agent
+
+      - name: Check that it starts
+        run: |
+          # Placeholder settings: enough to start, nothing is called.
+          docker run -d --name ops-agent -p 8080:8080 \
+            -e LITELLM_URL=http://unused -e OPS_KEY=unused \
+            -e K8S_HOST=http://unused -e K8S_CA=/etc/ssl/certs/ca-certificates.crt -e K8S_TOKEN=unused \
+            "$IMAGE"
+          curl -sSf --retry 15 --retry-delay 1 --retry-all-errors http://localhost:8080/healthz \
+            || { docker logs ops-agent; exit 1; }
+
+      - name: Publish
+        if: github.event_name == 'push'
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$IMAGE"
+          echo "Published \`$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")\`" >> "$GITHUB_STEP_SUMMARY"

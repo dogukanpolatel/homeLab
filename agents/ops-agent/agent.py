@@ -3,7 +3,7 @@ import os
 import sys
 import uuid
 
-from kubernetes import client
+from kubernetes import client, config
 from openai import OpenAI
 
 MODEL = "deepseek-flash"
@@ -21,9 +21,12 @@ llm = OpenAI(
 )
 
 conf = client.Configuration()
-conf.host = os.environ["K8S_HOST"]
-conf.ssl_ca_cert = os.environ["K8S_CA"]
-conf.api_key = {"authorization": "Bearer " + os.environ["K8S_TOKEN"]}
+if "K8S_HOST" in os.environ:  # on a laptop, through an SSH tunnel
+    conf.host = os.environ["K8S_HOST"]
+    conf.ssl_ca_cert = os.environ["K8S_CA"]
+    conf.api_key = {"authorization": "Bearer " + os.environ["K8S_TOKEN"]}
+else:  # in a pod: Kubernetes mounts the ServiceAccount's token and CA
+    config.load_incluster_config(client_configuration=conf)
 k8s = client.CoreV1Api(client.ApiClient(conf))
 
 
@@ -106,8 +109,8 @@ def run_tool(call):
 
 # --- The agent loop ---
 
-def ask(question):
-    session = str(uuid.uuid4())
+def ask(question, session=None):
+    session = session or str(uuid.uuid4())
     messages = [
         {"role": "system", "content": SYSTEM},
         {"role": "user", "content": question},
