@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ops-agent
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ops-agent
+  template:
+    metadata:
+      labels:
+        app: ops-agent
+    spec:
+      # The read-only identity from rbac.yaml
+      serviceAccountName: ops-agent
+      containers:
+        - name: ops-agent
+          image: ghcr.io/dogukanpolatel/ops-agent@sha256:086b195c75bd867abf908dcee832dd0936646e8b0b0023042ce32422043f5b7d
+          ports:
+            - containerPort: 8080
+          env:
+            - name: LITELLM_URL
+              value: http://litellm.litellm.svc:4000
+            - name: OPS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ops-agent-secrets
+                  key: LITELLM_KEY
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ops-agent
+spec:
+  selector:
+    app: ops-agent
+  ports:
+    - port: 8080
+      targetPort: 8080
