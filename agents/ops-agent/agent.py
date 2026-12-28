@@ -35,15 +35,20 @@ k8s = client.CoreV1Api(client.ApiClient(conf))
 def list_pods(namespace):
     lines = []
     for p in k8s.list_namespaced_pod(namespace).items:
-        for c in p.status.container_statuses or []:
+        lines.append(f"{p.metadata.name} phase={p.status.phase}")
+        for c in p.status.container_statuses or []:  # empty until the pod gets a node
             now = c.state.waiting or c.state.terminated
             last = c.last_state.terminated
             lines.append(
-                f"{p.metadata.name} container={c.name} ready={c.ready} "
+                f"  container={c.name} ready={c.ready} "
                 f"restarts={c.restart_count} state={now.reason if now else 'Running'} "
                 f"last_exit={f'{last.reason} code={last.exit_code}' if last else 'none'}"
             )
-    return "\n".join(lines) or "no pods with a started container"
+    if not lines:
+        # The API returns an empty list for a missing namespace too. This call fails if so.
+        k8s.read_namespace(namespace)
+        return f"namespace {namespace} exists but has no pods"
+    return "\n".join(lines)
 
 
 def get_events(namespace, name):
