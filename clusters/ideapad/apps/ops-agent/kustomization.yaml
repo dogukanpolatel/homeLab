@@ -8,3 +8,4 @@ resources:
   - rbac.yaml
   - ops-agent-secrets.sealed.yaml
   - deployment.yaml
+  - networkpolicy.yaml
