@@ -208,6 +208,7 @@ class Desk:
 
     def finish(self, job):
         values = {f: self.label(f, v) for f, v in self.fields.items()}
+        values |= {f"{f}_id": v for f, v in self.fields.items()}
         self.result[job], shown = execute(self.jobs[job], values)
         self.status[job] = "done"
         self.write(job, self.result[job])
