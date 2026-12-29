@@ -1,0 +1,100 @@
+# Rules of the request chat. The code enforces them; the model only reads the user's words.
+#
+# needs:    these come first, and the reason is shown to the developer
+# fields:   what has to be known before the job runs (asked once, shared by all jobs)
+# approval: a person from DevOps has to approve; or only when a field has a given value
+# done:     the result line; may only use the job's own fields
+
+fields:
+  team:
+    ask: Hangi takım için?
+    example: odeme
+    form: slug
+    check: '[a-z][a-z0-9-]{1,30}'
+    hint: harfle başlasın; küçük harf, rakam ve tire olabilir
+  service:
+    ask: Servisin adı ne olsun?
+    example: fatura-api
+    form: slug
+    check: '[a-z][a-z0-9-]{1,30}'
+    hint: harfle başlasın; küçük harf, rakam ve tire olabilir
+  members:
+    ask: Kimlere yetki verilsin? Kullanıcı adlarını virgülle yaz.
+    example: ayse.yilmaz, mehmet.kaya
+    check: '[\w.@-]+( *, *[\w.@-]+)*'
+    hint: kullanıcı adlarını virgülle ayır
+  role:
+    ask: Hangi yetki?
+    choices: {okuma: okuma, yazma: yazma}
+  language:
+    ask: Uygulama hangi dille yazılıyor?
+    choices: {java: Java, node: Node.js, python: Python}
+  exposure:
+    ask: Adrese kim erişecek?
+    choices: {ic: Sadece şirket içi, dis: İnternet}
+  version:
+    ask: Hangi sürüm canlıya çıkacak?
+    example: 1.4.0
+    check: 'v?\d+\.\d+\.\d+'
+    hint: 1.4.0 gibi yaz
+  change_no:
+    ask: Değişiklik kaydı numarası nedir?
+    example: CHG12345
+    form: upper
+    check: 'CHG\d{4,10}'
+    hint: CHG ile başlayan numara
+
+jobs:
+  repo:
+    title: Bitbucket repo
+    words: [repo, bitbucket]
+    fields: [team, service]
+    done: '{team}/{service} reposu açıldı, main dalı korumalı'
+  access:
+    title: Repo yetkisi
+    words: [yetki, erişim]
+    needs: {repo: Yetki bir repoya verilir}
+    fields: [service, members, role]
+    done: '{service} reposunda {role} yetkisi verildi: {members}'
+  pipeline:
+    title: CI pipeline
+    words: [pipeline, build]
+    needs: {repo: Pipeline kodu repodan alır}
+    fields: [service, language]
+    done: '{language} pipeline şablonu {service} reposuna eklendi'
+  namespace:
+    title: Kubernetes namespace
+    words: [namespace]
+    fields: [team]
+    done: '{team} namespace açıldı, kaynak kotası tanımlandı'
+  argocd:
+    title: ArgoCD tanımı
+    words: [argo]
+    needs:
+      repo: ArgoCD manifestleri repodan okur
+      pipeline: Çalışacak image'ı pipeline üretir
+      namespace: Uygulama bir namespace içinde çalışır
+    fields: [team, service]
+    done: '{service} uygulaması ArgoCD üzerinde tanımlandı, test ortamına yayınlandı'
+  url:
+    title: Servis adresi (URL)
+    words: [url, adres, dns, ingress]
+    needs: {argocd: Adres çalışan bir uygulamaya bağlanır}
+    fields: [service, exposure]
+    approval: {exposure: dis}
+    done: '{service} için adres tanımlandı'
+  prod:
+    title: Canlı deploy
+    words: [canlı, prod, deploy]
+    needs: {argocd: Canlıya çıkmadan önce test ortamında çalışmalı}
+    fields: [service, version, change_no]
+    approval: true
+    done: '{service} {version} canlıya alındı ({change_no})'
+
+# One wish, several jobs. "ask" jobs are offered and can be declined.
+bundles:
+  new_service:
+    title: Yeni servis
+    words: [yeni servis, yeni proje, yeni uygulama, sıfırdan]
+    jobs: [repo, access, pipeline, namespace, argocd, url]
+    ask: [access, url]

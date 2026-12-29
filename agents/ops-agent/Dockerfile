@@ -8,7 +8,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY agent.py server.py ./
+COPY agent.py server.py chat.py desk.py flows.yaml chat.html ./
 
 # Not root. A number, so Kubernetes can check it (runAsNonRoot).
 USER 10001
