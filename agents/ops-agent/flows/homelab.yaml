@@ -6,10 +6,12 @@
 # then:     has to follow this job
 # fields:   what has to be known before the job runs (asked once, shared by all jobs)
 # approval: a person has to approve; or only when a field has a given value
+# critical: a value that matches makes the request critical on the approval screen
 # done:     the result line; done and show may only use the job's own fields
 # show:     the file or command that belongs to the job
 
-title: Homelab Asistanı
+name: Homelab
+title: Dodo Asistan
 approver: Platform sahibi
 start: [Yeni agent kuracağım, Yeni uygulama kuracağım, LiteLLM key lazım, Tailscale adresi lazım]
 
@@ -65,6 +67,7 @@ jobs:
     words: [litellm, llm key, model key]
     fields: [app, model, budget]
     approval: {model: pro, budget: '10'}
+    critical: {budget: '10'}
     done: '{app} için key açıldı: {model}, ayda {budget}'
   secret:
     title: Sealed Secret
@@ -130,3 +133,10 @@ bundles:
     words: [yeni uygulama, yeni servis]
     jobs: [folder, secret, url, deploy]
     ask: [secret, url]
+
+# Shown on the approval screen when someone presses "load examples"
+samples:
+  - {who: rag-agent, job: llm_key, fields: {app: rag-agent, model: pro, budget: '5'}}
+  - {who: eval-runner, job: llm_key, fields: {app: eval-runner, model: pro, budget: '10'}}
+  - {who: ops-agent, job: deploy, fields: {cluster: ideapad, app: ops-agent}}
+  - {who: rag-agent, job: deploy, fields: {cluster: ideapad, app: rag-agent}, have: [folder]}

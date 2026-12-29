@@ -14,7 +14,8 @@ from fastapi.responses import FileResponse
 from openai import OpenAI
 from pydantic import BaseModel, Field
 
-from desk import FLOWS, Desk, lower, slug
+import approvals
+from desk import FLOWS, Desk, desks, lower, slug
 
 MODEL = "deepseek-flash"
 llm = None
@@ -23,7 +24,7 @@ if "LITELLM_URL" in os.environ:
                  timeout=30, max_retries=0)
 
 router = APIRouter()
-desks = {}  # session id -> Desk. In memory: a restart clears the conversations.
+router.include_router(approvals.router)
 
 SHORT = {
     "yes": ["evet", "olur", "tamam", "onayla", "onaylıyorum", "isterim"],
@@ -187,7 +188,7 @@ def question(desk):
             return {"text": f"Şu an senden bir şey beklemiyorum, {desk.approver} onayını bekliyorum.", "buttons": []}
         if "done" in desk.status.values():
             return {"text": "Hepsi bitti. Çalışmayan bir pod olursa buraya yaz, ops agent bakar.", "buttons": []}
-        return {"text": "Ne lazım? Kendi cümlenle yazabilirsin. Çalışmayan bir pod'u da sorabilirsin.",
+        return {"text": "Selam, ben Dodo. Ne lazım? Kendi cümlenle yazabilirsin, çalışmayan bir pod'u da sorabilirsin.",
                 "buttons": []}
 
     kind, job, field = step
@@ -205,25 +206,26 @@ def question(desk):
             return {"text": rule["ask"], "buttons": [button(v, text=v) for v in rule["choices"].values()]}
         return {"text": f"{rule['ask']} (örnek: {rule['example']})", "buttons": []}
 
-    values = ", ".join(desk.label(f, desk.fields[f]) for f in desk.jobs[job].get("fields", []))
     note = f"\nBu iş için {desk.approver} onayı gerekiyor." if desk.needs_approval(job) else ""
-    return {"text": f"**{title}** için her şey tamam: {values}.{note}\nBaşlayayım mı?",
+    return {"text": f"**{title}** için her şey tamam: {desk.values(job)}.{note}\nBaşlayayım mı?",
             "buttons": [button("Onaya gönder" if note else "Yap", "yes"), button("İhtiyacım yok", "skip")]}
 
 
 def screen(desk, lines):
     ask = question(desk)
     step = desk.step()
+    lines, desk.news = desk.news + lines, []
     text = "\n\n".join([x for x in lines if x] + [ask["text"]])
     return {
         "title": desk.rules["title"],
         "approver": desk.approver,
+        "flows": [{"id": i, "name": f["name"]} for i, f in FLOWS.items()],
         "start": desk.rules["start"],
         "reply": text,
         "buttons": ask["buttons"],
         "plan": [{"job": j, "title": desk.jobs[j]["title"], "status": desk.status.get(j, "ask"),
                   "now": bool(step and step[1] == j), "result": desk.result.get(j, ""),
-                  "values": [desk.label(f, desk.fields[f]) for f in desk.jobs[j].get("fields", []) if f in desk.fields]}
+                  "ticket": desk.tickets.get(j, {}).get("no", "")}
                  for j in desk.plan()],
         "log": desk.log,
     }
@@ -234,13 +236,9 @@ def screen(desk, lines):
 class Message(BaseModel):
     session: str = Field(min_length=8, max_length=64)
     flow: str = "homelab"  # which rules; read only when the conversation starts
+    who: str = Field("", max_length=60)  # DEMO: typed by hand; from the company login in production
     text: str = Field("", max_length=2000)
     action: str = Field("", pattern="^(|yes|have|open|skip)$")
-
-
-class Approval(BaseModel):
-    session: str
-    job: str
 
 
 @router.get("/chat")
@@ -253,8 +251,10 @@ def chat(body: Message):
     if body.flow not in FLOWS:
         raise HTTPException(404, "no such flow")
     if body.session not in desks and len(desks) >= 500:
-        desks.pop(next(iter(desks)))  # drop the oldest
+        idle = (i for i, d in desks.items() if "waiting" not in d.status.values())
+        desks.pop(next(idle, next(iter(desks))))  # drop the oldest, one without a request if possible
     desk = desks.setdefault(body.session, Desk(body.flow))
+    desk.who = body.who.strip()
     if body.action:
         lines = act(desk, body.action)
     elif body.text.strip():
@@ -264,14 +264,11 @@ def chat(body: Message):
     return screen(desk, lines)
 
 
-@router.post("/chat/approve")
-def approve(body: Approval):
-    """DEMO: open to everyone. In production only the approver may call this, behind a login."""
-    desk = desks.get(body.session)
-    line = desk and desk.approve(body.job)
-    if not line:
-        raise HTTPException(404, "nothing to approve")
-    return screen(desk, [f"{desk.approver} onayladı.", line])
+@router.get("/chat/news/{session}")
+def news(session: str):
+    """The screen asks this every few seconds while a request waits for approval."""
+    desk = desks.get(session)
+    return screen(desk, []) if desk and desk.news else {}
 
 
 app = FastAPI(title="request-chat")  # for running the chat alone on a laptop

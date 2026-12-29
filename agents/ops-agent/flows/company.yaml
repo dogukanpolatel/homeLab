@@ -1,7 +1,8 @@
-# The same chat with the rules of a software company: an example that shows only
-# the rules change, not the code. What each key means: see homelab.yaml.
+# The same chat with company rules. What each key means: see homelab.yaml.
 
-title: DevOps Asistanı
+name: THY
+four_eyes: true  # nobody approves their own request
+title: Dodo Asistan
 approver: DevOps
 start: [Yeni servis açacağım, Bitbucket repo lazım, ArgoCD tanımı istiyorum, Canlıya çıkacağım]
 
@@ -82,6 +83,7 @@ jobs:
     needs: {argocd: Adres çalışan bir uygulamaya bağlanır}
     fields: [service, exposure]
     approval: {exposure: dis}
+    critical: {exposure: dis}
     done: '{service} için adres tanımlandı'
   prod:
     title: Canlı deploy
@@ -89,6 +91,7 @@ jobs:
     needs: {argocd: Canlıya çıkmadan önce test ortamında çalışmalı}
     fields: [service, version, change_no]
     approval: true
+    critical: {version: 'v?\d+\.0\.0'}  # a major release
     done: '{service} {version} canlıya alındı ({change_no})'
 
 # One wish, several jobs. "ask" jobs are offered and can be declined.
@@ -98,3 +101,13 @@ bundles:
     words: [yeni servis, yeni proje, yeni uygulama, sıfırdan]
     jobs: [repo, access, pipeline, namespace, argocd, url]
     ask: [access, url]
+
+# Shown on the approval screen when someone presses "load examples"
+samples:
+  - {who: ayse.yilmaz, job: prod, fields: {service: fatura-api, version: 1.4.1, change_no: CHG12041}}
+  - {who: mehmet.kaya, job: prod, fields: {service: bildirim-api, version: 2.3.0, change_no: CHG12044}}
+  - {who: elif.demir, job: prod, fields: {service: rapor-api, version: 1.9.3, change_no: CHG12047}}
+  - {who: can.aydin, job: prod, fields: {service: profil-api, version: 3.2.1, change_no: CHG12052}}
+  - {who: zeynep.arslan, job: prod, fields: {service: arama-api, version: 4.0.0, change_no: CHG12055}}
+  - {who: burak.sahin, job: prod, fields: {service: belge-api, version: 1.2.0, change_no: CHG12058}, have: [argocd]}
+  - {who: elif.demir, job: url, fields: {service: rapor-api, exposure: dis}}
