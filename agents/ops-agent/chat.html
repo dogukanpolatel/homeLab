@@ -28,6 +28,7 @@
   .msg pre { background:#1c2430; color:#e8edf3; padding:10px 12px; border-radius:8px; overflow-x:auto;
              font-size:13px; margin:6px 0; white-space:pre }
   .msg pre code { background:none; padding:0 }
+  .trace { display:block; margin-top:8px; font-size:13px; color:var(--soft) }
   .choices { display:flex; flex-wrap:wrap; gap:8px; align-self:flex-start }
   button { font:inherit; font-size:15px; cursor:pointer; border:1px solid var(--line); background:var(--card);
            color:var(--ink); border-radius:8px; padding:8px 14px }
@@ -154,7 +155,13 @@ function draw(s) {
 }
 function show(s) {
   document.querySelectorAll(".choices").forEach(c => c.remove());
-  say("bot", s.reply);
+  const m = say("bot", s.reply);
+  if (s.trace) {
+    const link = el("a", "trace", "Langfuse'da gör");
+    link.href = s.trace; link.target = "_blank";
+    m.append(link);
+    $("talk").scrollTop = $("talk").scrollHeight;
+  }
   draw(s);
   if (s.buttons.length) choices(s.buttons);
   else if (!s.plan.length) choices(s.start.map(t => ({ label: t, text: t })));

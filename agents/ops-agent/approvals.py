@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from desk import FLOWS, Desk, desks, slug
+from tracing import trace
 
 router = APIRouter()
 decisions = []  # newest first
@@ -20,7 +21,8 @@ lock = Lock()  # two approvers can press the button at the same moment
 
 
 def waiting():
-    return [(desk, job) for desk in list(desks.values()) for job, s in list(desk.status.items()) if s == "waiting"]
+    return [(session, desk, job) for session, desk in list(desks.items())
+            for job, s in list(desk.status.items()) if s == "waiting"]
 
 
 def row(desk, job):
@@ -56,7 +58,7 @@ def page():
 
 @router.get("/approvals/list")
 def listing():
-    rows = sorted((row(desk, job) for desk, job in waiting()), key=lambda r: r["no"])
+    rows = sorted((row(desk, job) for _, desk, job in waiting()), key=lambda r: r["no"])
     return {
         "waiting": rows,
         "decisions": decisions[:30],
@@ -71,7 +73,7 @@ def decide(body: Decision):
         raise HTTPException(422, "a name is needed, and a reason to reject")
     done, refused = [], []
     with lock:
-        for desk, job in waiting():
+        for session, desk, job in waiting():
             no = desk.tickets[job]["no"]
             if no not in body.numbers:
                 continue
@@ -81,7 +83,11 @@ def decide(body: Decision):
             decisions.insert(0, {"no": no, "job": desk.jobs[job]["title"], "values": desk.values(job),
                                  "approved": body.approve, "who": who, "reason": reason,
                                  "time": time.strftime("%H:%M")})
-            desk.news.append(desk.approve(job, who) if body.approve else desk.reject(job, who, reason))
+            # Same session as the chat: request and decision are next to each other in Langfuse
+            with trace("dodo-approval", session, who, row(desk, job), [desk.flow]) as box:
+                news = desk.approve(job, who) if body.approve else desk.reject(job, who, reason)
+                box.update(output=news)
+            desk.news.append(news)
             done.append(no)
         del decisions[200:]
     return {"done": done, "refused": refused}

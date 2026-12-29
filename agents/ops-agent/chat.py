@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 import approvals
 from desk import FLOWS, Desk, desks, lower, slug
+from tracing import for_litellm, link, note, trace
 
 MODEL = "deepseek-flash"
 llm = None
@@ -57,7 +58,7 @@ def prompt(desk):
 
 # --- Understanding a message ---
 
-def understand(desk, text, session):
+def understand(desk, text):
     """Ask the model. Key words are the fallback when it is missing, fails or finds nothing."""
     if llm:
         try:
@@ -67,14 +68,14 @@ def understand(desk, text, session):
                     {"role": "system", "content": prompt(desk)},
                     {"role": "user", "content": f"Current question: {question(desk)['text']}\nMessage: {text}"},
                 ],
-                extra_body={"metadata": {"trace_name": "request-chat", "session_id": session,
-                                         "trace_user_id": "ops-agent"}},
+                **for_litellm("understand"),
             ).choices[0].message.content
             heard = json.loads(re.search(r"\{.*\}", reply, re.S).group())
             if any(heard.values()):
                 return heard
         except Exception as e:
             print(f"  [chat] model failed, using key words: {type(e).__name__}: {str(e)[:200]}")
+            note("model failed", level="WARNING", status_message=f"{type(e).__name__}: {str(e)[:200]}")
     return by_key_words(desk, text)
 
 
@@ -100,7 +101,7 @@ def in_message(desk, field, value, text):
 
 # --- One turn ---
 
-def talk(desk, session, text):
+def talk(desk, text):
     step = desk.step()
     said = lower(text).strip(" .!")
     if step:
@@ -111,9 +112,9 @@ def talk(desk, session, text):
         if step[0] == "field" and " " not in text.strip() and desk.clean(step[2], text):
             return [desk.set_field(step[2], text)]
 
-    heard = understand(desk, text, session)
+    heard = understand(desk, text)
     if heard.get("problem"):
-        return [diagnose(text, session)]
+        return [diagnose(text)]
     lines = []
     for field, value in (heard.get("fields") or {}).items():
         if field in desk.all_fields and value and in_message(desk, field, value, text):
@@ -160,11 +161,11 @@ def act(desk, answer):
     return ["Bunu bilmem lazım."]
 
 
-def diagnose(text, session):
+def diagnose(text):
     """The ops agent: looks at the real cluster, read-only."""
     try:
         from agent import ask
-        return "🔎 Ops agent cluster'a baktı:\n\n" + ask(text, session)
+        return "🔎 Ops agent cluster'a baktı:\n\n" + ask(text)
     except Exception as e:
         print(f"  [chat] ops agent failed: {type(e).__name__}: {str(e)[:200]}")
         return "Ops agent'a şu an ulaşamıyorum, cluster'a bakamadım."
@@ -254,13 +255,18 @@ def chat(body: Message):
         desks.pop(next(idle, next(iter(desks))))  # drop the oldest, one without a request if possible
     desk = desks.setdefault(body.session, Desk(body.flow))
     desk.who = body.who.strip()
-    if body.action:
-        lines = act(desk, body.action)
-    elif body.text.strip():
-        lines = talk(desk, body.session, body.text)
-    else:
-        lines = []
-    return screen(desk, lines)
+    if not body.action and not body.text.strip():  # the page was opened, nothing was said
+        return screen(desk, [])
+
+    asked, written = question(desk), len(desk.log)
+    said = body.text or next((b["label"] for b in asked["buttons"] if b["action"] == body.action), body.action)
+    with trace("dodo", body.session, desk.who, {"question": asked["text"], "user": said}, [desk.flow]) as box:
+        lines = act(desk, body.action) if body.action else talk(desk, body.text)
+        for entry in desk.log[written:]:  # what the rules did
+            note(entry["job"], output=entry["text"])
+        shown = screen(desk, lines)
+        box.update(output=shown["reply"])
+        return {**shown, "trace": link()}
 
 
 @router.get("/chat/news/{session}")

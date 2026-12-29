@@ -27,6 +27,25 @@ spec:
                 secretKeyRef:
                   name: ops-agent-secrets
                   key: LITELLM_KEY
+            # Traces in Langfuse. Optional: without these keys the agent runs without tracing.
+            - name: LANGFUSE_PUBLIC_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ops-agent-secrets
+                  key: LANGFUSE_PUBLIC_KEY
+                  optional: true
+            - name: LANGFUSE_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ops-agent-secrets
+                  key: LANGFUSE_SECRET_KEY
+                  optional: true
+            - name: LANGFUSE_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: ops-agent-secrets
+                  key: LANGFUSE_HOST
+                  optional: true
           readinessProbe:
             httpGet:
               path: /healthz
