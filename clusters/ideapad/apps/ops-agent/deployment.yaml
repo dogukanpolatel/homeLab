@@ -16,7 +16,7 @@ spec:
       serviceAccountName: ops-agent
       containers:
         - name: ops-agent
-          image: ghcr.io/dogukanpolatel/ops-agent:ca54f90ebd64e9cdf63eff83b11b00ee68f4b923
+          image: ghcr.io/dogukanpolatel/ops-agent:865a1328eeeee01ca93d83afb8a842128dd444c3
           ports:
             - containerPort: 8080
           env:
