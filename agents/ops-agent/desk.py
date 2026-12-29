@@ -35,8 +35,8 @@ class Desk:
     ask -> have (already exists) or skipped (not needed)
     """
 
-    def __init__(self, flow, who=""):
-        self.flow, self.who = flow, who
+    def __init__(self, flow):
+        self.flow = flow
         self.rules = FLOWS[flow]
         self.jobs, self.bundles = self.rules["jobs"], self.rules["bundles"]
         self.all_fields = self.rules["fields"]
