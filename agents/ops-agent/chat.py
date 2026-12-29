@@ -185,7 +185,7 @@ def question(desk):
     step = desk.step()
     if not step:
         if "waiting" in desk.status.values():
-            return {"text": f"Şu an senden bir şey beklemiyorum, {desk.approver} onayını bekliyorum.", "buttons": []}
+            return {"text": "Şu an senden bir şey beklemiyorum, onay gelince buraya yazacağım.", "buttons": []}
         if "done" in desk.status.values():
             return {"text": "Hepsi bitti. Çalışmayan bir pod olursa buraya yaz, ops agent bakar.", "buttons": []}
         return {"text": "Selam, ben Dodo. Ne lazım? Kendi cümlenle yazabilirsin, çalışmayan bir pod'u da sorabilirsin.",
@@ -206,7 +206,7 @@ def question(desk):
             return {"text": rule["ask"], "buttons": [button(v, text=v) for v in rule["choices"].values()]}
         return {"text": f"{rule['ask']} (örnek: {rule['example']})", "buttons": []}
 
-    note = f"\nBu iş için {desk.approver} onayı gerekiyor." if desk.needs_approval(job) else ""
+    note = "\nBu iş onay ekranına düşecek." if desk.needs_approval(job) else ""
     return {"text": f"**{title}** için her şey tamam: {desk.values(job)}.{note}\nBaşlayayım mı?",
             "buttons": [button("Onaya gönder" if note else "Yap", "yes"), button("İhtiyacım yok", "skip")]}
 
@@ -218,7 +218,6 @@ def screen(desk, lines):
     text = "\n\n".join([x for x in lines if x] + [ask["text"]])
     return {
         "title": desk.rules["title"],
-        "approver": desk.approver,
         "flows": [{"id": i, "name": f["name"]} for i, f in FLOWS.items()],
         "start": desk.rules["start"],
         "reply": text,

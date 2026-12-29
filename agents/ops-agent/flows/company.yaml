@@ -3,7 +3,6 @@
 name: THY
 four_eyes: true  # nobody approves their own request
 title: Dodo Asistan
-approver: DevOps
 start: [Yeni servis açacağım, Bitbucket repo lazım, ArgoCD tanımı istiyorum, Canlıya çıkacağım]
 
 fields:

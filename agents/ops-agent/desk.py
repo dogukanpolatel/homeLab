@@ -38,7 +38,7 @@ class Desk:
         self.flow, self.who = flow, who
         self.rules = FLOWS[flow]
         self.jobs, self.bundles = self.rules["jobs"], self.rules["bundles"]
-        self.all_fields, self.approver = self.rules["fields"], self.rules["approver"]
+        self.all_fields = self.rules["fields"]
         self.wanted = []  # what the user asked for, in order
         self.status = {}
         self.fields = {}
@@ -183,11 +183,11 @@ class Desk:
     def run(self, job):
         if self.needs_approval(job):
             self.status[job] = "waiting"
-            self.result[job] = f"{self.approver} onayı bekliyor"
+            self.result[job] = "Onay bekliyor"
             no = f"T-{next(NUMBERS)}"
             self.tickets[job] = {"no": no, "since": time.time()}
             self.write(job, f"{no} onaya gönderildi")
-            return f"⏳ {self.jobs[job]['title']} {self.approver} onayına düştü, talep no **{no}**."
+            return f"⏳ {self.jobs[job]['title']} onay ekranına düştü, talep no **{no}**."
         return self.finish(job)
 
     def approve(self, job, who):

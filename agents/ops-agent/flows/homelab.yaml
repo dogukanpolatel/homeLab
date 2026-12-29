@@ -12,7 +12,6 @@
 
 name: Homelab
 title: Dodo Asistan
-approver: Platform sahibi
 start: [Yeni agent kuracağım, Yeni uygulama kuracağım, LiteLLM key lazım, Tailscale adresi lazım]
 
 fields:
