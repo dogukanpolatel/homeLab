@@ -1,0 +1,132 @@
+# Rules of the request chat for this homelab. The code enforces them;
+# the model only reads the user's words.
+#
+# needs:    these come first, and the reason is shown to the user
+# after:    waits for these when they are part of the same request
+# then:     has to follow this job
+# fields:   what has to be known before the job runs (asked once, shared by all jobs)
+# approval: a person has to approve; or only when a field has a given value
+# done:     the result line; done and show may only use the job's own fields
+# show:     the file or command that belongs to the job
+
+title: Homelab Asistanı
+approver: Platform sahibi
+start: [Yeni agent kuracağım, Yeni uygulama kuracağım, LiteLLM key lazım, Tailscale adresi lazım]
+
+fields:
+  app:
+    ask: Uygulamanın adı ne olsun?
+    example: rag-agent
+    form: slug
+    check: '[a-z][a-z0-9-]{1,30}'
+    hint: harfle başlasın; küçük harf, rakam ve tire olabilir
+  cluster:
+    ask: Hangi cluster üzerinde çalışsın?
+    choices: {ideapad: ideapad, oracle: oracle}
+  model:
+    ask: Hangi modeli kullanacak?
+    choices: {flash: deepseek-flash, pro: deepseek-pro}
+  budget:
+    ask: Aylık bütçesi ne olsun?
+    choices: {'5': 5 dolar, '10': 10 dolar}
+  port:
+    ask: Uygulama hangi portu dinliyor?
+    example: 8080
+    check: '\d{2,5}'
+    hint: sadece rakam, 8080 gibi
+
+jobs:
+  folder:
+    title: Uygulama klasörü
+    words: [klasör]
+    fields: [cluster, app]
+    done: 'clusters/{cluster}/apps/{app}/ klasörü hazırlandı'
+    show: |
+      # namespace.yaml
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: {app}
+
+      # kustomization.yaml
+      apiVersion: kustomize.config.k8s.io/v1beta1
+      kind: Kustomization
+      namespace: {app}
+      resources:
+        - namespace.yaml
+        - deployment.yaml  # every new file is added here
+  image:
+    title: Image üretimi
+    words: [image, workflow]
+    fields: [app]
+    done: '{app} için GitHub Actions iş akışı hazırlandı, image ghcr.io üzerine gidecek'
+  llm_key:
+    title: LiteLLM key
+    words: [litellm, llm key, model key]
+    fields: [app, model, budget]
+    approval: {model: pro, budget: '10'}
+    done: '{app} için key açıldı: {model}, ayda {budget}'
+  secret:
+    title: Sealed Secret
+    words: [secret, şifre]
+    needs: {folder: Mühürlü dosya uygulamanın klasöründe durur}
+    after: [llm_key]
+    then: deploy
+    fields: [cluster, app]
+    done: '{app}-secrets için mühürleme komutu hazır. Gizli değeri buraya yazma, komutu kendi terminalinde çalıştır'
+    show: |
+      read -rs VALUE
+      kubectl create secret generic {app}-secrets -n {app} \
+        --from-literal=KEY="$VALUE" --dry-run=client -o yaml \
+        | kubeseal --cert clusters/{cluster}/platform/sealed-secrets/sealing.crt --format yaml \
+        > clusters/{cluster}/apps/{app}/{app}-secrets.sealed.yaml
+  network:
+    title: Ağ kısıtlaması
+    words: [networkpolicy, ağ kısıtla]
+    needs: {folder: Kural dosyası uygulamanın klasöründe durur}
+    then: deploy
+    fields: [app]
+    done: '{app} için NetworkPolicy hazırlandı, sadece DNS ve LiteLLM erişimi açık'
+  url:
+    title: Tailscale adresi
+    words: [tailscale, url, adres, ingress]
+    needs: {folder: Ingress dosyası uygulamanın klasöründe durur}
+    then: deploy
+    fields: [app, port]
+    done: 'https://{app}.<tailnet>.ts.net için Ingress hazırlandı, adres sadece tailnet içinden açılır'
+    show: |
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        name: {app}
+      spec:
+        ingressClassName: tailscale
+        defaultBackend:
+          service:
+            name: {app}
+            port:
+              number: {port}
+        tls:
+          - hosts:
+              - {app}
+  deploy:
+    title: PR ve ArgoCD yayını
+    words: [argo, yayın, deploy]
+    needs: {folder: ArgoCD bu klasörü okuyup uygulamayı kurar}
+    after: [image, llm_key, secret, network, url]
+    fields: [cluster, app]
+    approval: true
+    done: 'PR merge edildi, ArgoCD {app}-{cluster} uygulamasını kurdu'
+
+# One wish, several jobs. "ask" jobs are offered and can be declined.
+bundles:
+  new_agent:
+    title: Yeni agent
+    words: [yeni agent]
+    jobs: [folder, image, llm_key, secret, network, url, deploy]
+    ask: [network, url]
+  new_app:
+    title: Yeni uygulama
+    words: [yeni uygulama, yeni servis]
+    jobs: [folder, secret, url, deploy]
+    ask: [secret, url]

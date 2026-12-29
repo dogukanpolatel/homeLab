@@ -1,4 +1,8 @@
 *
 !agent.py
 !server.py
+!chat.py
+!desk.py
+!flows/
+!chat.html
 !requirements.txt

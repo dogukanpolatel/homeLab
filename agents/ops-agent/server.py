@@ -5,8 +5,10 @@ from fastapi import FastAPI
 from pydantic import BaseModel, Field
 
 from agent import ask
+from chat import router
 
 app = FastAPI(title="ops-agent")
+app.include_router(router)  # GET /chat: request screen for developers
 
 
 class Question(BaseModel):
