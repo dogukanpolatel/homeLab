@@ -1,6 +1,6 @@
 """Approval screen: every waiting request from every chat, decided one by one or in bulk.
 
-DEMO: there is no login, the approver only types a name. In production the name and the
+DEMO: there is no login, so nobody's name is recorded. In production the names and the
 right to approve come from the company login (SSO), and requests live in a database.
 """
 import time
@@ -12,11 +12,12 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from desk import FLOWS, Desk, desks, slug
+from desk import FLOWS, Desk, desks
 from tracing import trace
 
 router = APIRouter()
 decisions = []  # newest first
+answered = {}  # decision id -> its answer, for a repeated message
 lock = Lock()  # two approvers can press the button at the same moment
 
 
@@ -32,7 +33,7 @@ def row(desk, job):
         "flow": desk.flow,
         "flow_name": desk.rules["name"],
         "job": desk.jobs[job]["title"],
-        "who": desk.who or "isimsiz",
+        "who": desk.who or "sohbetten",
         "values": desk.values(job),
         "minutes": int((time.time() - ticket["since"]) / 60),
         "critical": desk.critical(job),
@@ -41,9 +42,9 @@ def row(desk, job):
 
 
 class Decision(BaseModel):
+    id: str = Field("", max_length=64)  # the same id again: the answer got lost on the way
     numbers: list[str] = Field(min_length=1, max_length=200)
     approve: bool
-    who: str = Field(min_length=1, max_length=60)
     reason: str = Field("", max_length=300)
 
 
@@ -68,29 +69,32 @@ def listing():
 
 @router.post("/approvals/decide")
 def decide(body: Decision):
-    who, reason = body.who.strip(), body.reason.strip()
-    if not who or not (body.approve or reason):
-        raise HTTPException(422, "a name is needed, and a reason to reject")
-    done, refused = [], []
+    reason = body.reason.strip()
+    if not body.approve and not reason:
+        raise HTTPException(422, "a reason is needed to reject")
+    done = []
     with lock:
+        if body.id in answered:
+            return answered[body.id]
         for session, desk, job in waiting():
             no = desk.tickets[job]["no"]
             if no not in body.numbers:
                 continue
-            if body.approve and desk.rules.get("four_eyes") and slug(who) == slug(desk.who):
-                refused.append(f"{no}: kendi talebini onaylayamazsın")
-                continue
             decisions.insert(0, {"no": no, "job": desk.jobs[job]["title"], "values": desk.values(job),
-                                 "approved": body.approve, "who": who, "reason": reason,
+                                 "approved": body.approve, "reason": reason,
                                  "time": time.strftime("%H:%M")})
             # Same session as the chat: request and decision are next to each other in Langfuse
-            with trace("dodo-approval", session, who, row(desk, job), [desk.flow]) as box:
-                news = desk.approve(job, who) if body.approve else desk.reject(job, who, reason)
+            with trace("dodo-approval", session, row(desk, job), [desk.flow]) as box:
+                news = desk.approve(job) if body.approve else desk.reject(job, reason)
                 box.update(output=news)
             desk.news.append(news)
             done.append(no)
         del decisions[200:]
-    return {"done": done, "refused": refused}
+        if body.id:
+            answered[body.id] = {"done": done}
+        if len(answered) > 200:
+            del answered[next(iter(answered))]
+    return {"done": done}
 
 
 @router.post("/approvals/samples")

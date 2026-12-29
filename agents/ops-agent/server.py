@@ -25,7 +25,7 @@ def healthz():
 def ask_agent(body: Question):
     session = str(uuid.uuid4())  # find this id under Sessions in Langfuse
     print(f"session={session} question={body.question!r}")
-    with trace("ops-agent", session, "api", body.question) as box:
+    with trace("ops-agent", session, body.question) as box:
         answer = ask(body.question)
         box.update(output=answer)
         return {"session": session, "answer": answer, "trace": link()}

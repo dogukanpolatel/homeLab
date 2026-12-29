@@ -3,6 +3,7 @@ import itertools
 import re
 import time
 from pathlib import Path
+from threading import Lock
 
 import yaml
 
@@ -46,6 +47,8 @@ class Desk:
         self.log = []
         self.tickets = {}  # job -> its latest request for approval
         self.news = []  # decisions the user has not seen yet
+        self.lock = Lock()  # one message at a time
+        self.answered = None, None  # last message id and its answer, for a repeated message
 
     # --- Reading the rules ---
 
@@ -190,18 +193,18 @@ class Desk:
             return f"⏳ {self.jobs[job]['title']} onay ekranına düştü, talep no **{no}**."
         return self.finish(job)
 
-    def approve(self, job, who):
+    def approve(self, job):
         no = self.tickets[job]["no"]
-        self.write(job, f"{no} onaylandı ({who})")
-        return f"👍 {no} onaylandı ({who}).\n{self.finish(job)}"
+        self.write(job, f"{no} onaylandı")
+        return f"👍 {no} onaylandı.\n{self.finish(job)}"
 
-    def reject(self, job, who, reason):
+    def reject(self, job, reason):
         """Back to the user, who can fix the values and send it again."""
         no = self.tickets[job]["no"]
         self.status[job] = "open"
         del self.result[job]
-        self.write(job, f"{no} reddedildi ({who}): {reason}")
-        return f"❌ {no} reddedildi ({who}): {reason}\nDüzeltip tekrar gönderebilirsin."
+        self.write(job, f"{no} reddedildi: {reason}")
+        return f"❌ {no} reddedildi: {reason}\nDüzeltip tekrar gönderebilirsin."
 
     def finish(self, job):
         values = {f: self.label(f, v) for f, v in self.fields.items()}
