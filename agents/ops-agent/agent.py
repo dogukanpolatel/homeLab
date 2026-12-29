@@ -6,6 +6,8 @@ import uuid
 from kubernetes import client, config
 from openai import OpenAI
 
+from tracing import for_litellm, langfuse, step, trace
+
 MODEL = "deepseek-flash"
 MAX_STEPS = 8
 
@@ -103,33 +105,39 @@ TOOLS = [
 
 
 def run_tool(call):
-    try:
-        args = json.loads(call.function.arguments)
-        result = FUNCTIONS[call.function.name](**args)
-    except Exception as e:  # the model sees the error and can try something else
-        result = f"ERROR {type(e).__name__}: {str(e)[:300]}"
+    with step(call.function.name, as_type="tool", input=call.function.arguments) as box:
+        try:
+            args = json.loads(call.function.arguments)
+            result = FUNCTIONS[call.function.name](**args)
+        except Exception as e:  # the model sees the error and can try something else
+            result = f"ERROR {type(e).__name__}: {str(e)[:300]}"
+            box.update(level="ERROR", status_message=result)
+        result = result[-6000:]
+        box.update(output=result)
     print(f"  [tool] {call.function.name}({call.function.arguments}) -> {len(result)} chars")
-    return result[-6000:]
+    return result
 
 
 # --- The agent loop ---
 
-def ask(question, session=None):
-    session = session or str(uuid.uuid4())
+def ask(question):
+    with step("ops-agent", as_type="agent", input=question) as box:
+        answer = loop(question)
+        box.update(output=answer)
+    return answer
+
+
+def loop(question):
     messages = [
         {"role": "system", "content": SYSTEM},
         {"role": "user", "content": question},
     ]
-    for step in range(1, MAX_STEPS + 1):
+    for number in range(1, MAX_STEPS + 1):
         reply = llm.chat.completions.create(
             model=MODEL,
             messages=messages,
             tools=TOOLS,
-            extra_body={"metadata": {
-                "trace_name": f"ops-agent step {step}",
-                "session_id": session,
-                "trace_user_id": "ops-agent",
-            }},
+            **for_litellm(f"think {number}"),
         ).choices[0].message
 
         # Send the whole message back: DeepSeek rejects it without its reasoning_content.
@@ -145,4 +153,6 @@ def ask(question, session=None):
 
 
 if __name__ == "__main__":
-    print(ask(sys.argv[1]))
+    with trace("ops-agent", str(uuid.uuid4()), "laptop", sys.argv[1]):
+        print(ask(sys.argv[1]))
+    langfuse.flush()  # send the trace before the program ends

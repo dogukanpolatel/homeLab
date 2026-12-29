@@ -1,4 +1,5 @@
 """The request desk: decides the next step from flows/*.yaml. No model and no web code here."""
+import itertools
 import re
 import time
 from pathlib import Path
@@ -7,6 +8,9 @@ import yaml
 
 FLOWS = {f.stem: yaml.safe_load(f.read_text(encoding="utf-8"))
          for f in sorted(Path(__file__).with_name("flows").glob("*.yaml"))}
+NUMBERS = itertools.count(1001)
+
+desks = {}  # session id -> Desk. In memory: a restart clears conversations and requests.
 
 
 def lower(text):
@@ -30,15 +34,18 @@ class Desk:
     ask -> have (already exists) or skipped (not needed)
     """
 
-    def __init__(self, flow):
+    def __init__(self, flow, who=""):
+        self.flow, self.who = flow, who
         self.rules = FLOWS[flow]
         self.jobs, self.bundles = self.rules["jobs"], self.rules["bundles"]
-        self.all_fields, self.approver = self.rules["fields"], self.rules["approver"]
+        self.all_fields = self.rules["fields"]
         self.wanted = []  # what the user asked for, in order
         self.status = {}
         self.fields = {}
         self.result = {}
         self.log = []
+        self.tickets = {}  # job -> its latest request for approval
+        self.news = []  # decisions the user has not seen yet
 
     # --- Reading the rules ---
 
@@ -54,6 +61,18 @@ class Desk:
         if isinstance(rule, dict):
             return any(self.fields.get(f) == v for f, v in rule.items())
         return rule
+
+    def critical(self, job):
+        """A person should look at this one on its own."""
+        return any(re.fullmatch(pattern, self.fields.get(f, ""))
+                   for f, pattern in self.jobs[job].get("critical", {}).items())
+
+    def checks(self, job):
+        """What we know about the jobs that had to come first."""
+        return [{"ok": self.status.get(need) == "done",
+                 "text": f"{self.jobs[need]['title']}: " + ("burada yapıldı" if self.status.get(need) == "done"
+                                                            else "kullanıcı “hazır” dedi, doğrulanmadı")}
+                for need in self.needs(job)]
 
     def step(self):
         """The one thing to do now: (kind, job, field), or None."""
@@ -102,6 +121,10 @@ class Desk:
     def label(self, field, value):
         """How a value is shown: "dis" -> "İnternet"."""
         return self.all_fields[field].get("choices", {}).get(value, value)
+
+    def values(self, job):
+        return ", ".join(self.label(f, self.fields[f])
+                         for f in self.jobs[job].get("fields", []) if f in self.fields)
 
     def clean(self, field, value):
         """The value in its final form, or None when it breaks the rule."""
@@ -160,16 +183,25 @@ class Desk:
     def run(self, job):
         if self.needs_approval(job):
             self.status[job] = "waiting"
-            self.result[job] = f"{self.approver} onayı bekliyor"
-            self.write(job, "onaya gönderildi")
-            return f"⏳ {self.jobs[job]['title']}: {self.approver} onayına gitti."
+            self.result[job] = "Onay bekliyor"
+            no = f"T-{next(NUMBERS)}"
+            self.tickets[job] = {"no": no, "since": time.time()}
+            self.write(job, f"{no} onaya gönderildi")
+            return f"⏳ {self.jobs[job]['title']} onay ekranına düştü, talep no **{no}**."
         return self.finish(job)
 
-    def approve(self, job):
-        if self.status.get(job) != "waiting":
-            return None
-        self.write(job, f"{self.approver} onayladı")
-        return self.finish(job)
+    def approve(self, job, who):
+        no = self.tickets[job]["no"]
+        self.write(job, f"{no} onaylandı ({who})")
+        return f"👍 {no} onaylandı ({who}).\n{self.finish(job)}"
+
+    def reject(self, job, who, reason):
+        """Back to the user, who can fix the values and send it again."""
+        no = self.tickets[job]["no"]
+        self.status[job] = "open"
+        del self.result[job]
+        self.write(job, f"{no} reddedildi ({who}): {reason}")
+        return f"❌ {no} reddedildi ({who}): {reason}\nDüzeltip tekrar gönderebilirsin."
 
     def finish(self, job):
         values = {f: self.label(f, v) for f, v in self.fields.items()}

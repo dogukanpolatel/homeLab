@@ -14,7 +14,9 @@ from fastapi.responses import FileResponse
 from openai import OpenAI
 from pydantic import BaseModel, Field
 
-from desk import FLOWS, Desk, lower, slug
+import approvals
+from desk import FLOWS, Desk, desks, lower, slug
+from tracing import for_litellm, link, note, trace
 
 MODEL = "deepseek-flash"
 llm = None
@@ -23,7 +25,7 @@ if "LITELLM_URL" in os.environ:
                  timeout=30, max_retries=0)
 
 router = APIRouter()
-desks = {}  # session id -> Desk. In memory: a restart clears the conversations.
+router.include_router(approvals.router)
 
 SHORT = {
     "yes": ["evet", "olur", "tamam", "onayla", "onaylıyorum", "isterim"],
@@ -56,7 +58,7 @@ def prompt(desk):
 
 # --- Understanding a message ---
 
-def understand(desk, text, session):
+def understand(desk, text):
     """Ask the model. Key words are the fallback when it is missing, fails or finds nothing."""
     if llm:
         try:
@@ -66,14 +68,14 @@ def understand(desk, text, session):
                     {"role": "system", "content": prompt(desk)},
                     {"role": "user", "content": f"Current question: {question(desk)['text']}\nMessage: {text}"},
                 ],
-                extra_body={"metadata": {"trace_name": "request-chat", "session_id": session,
-                                         "trace_user_id": "ops-agent"}},
+                **for_litellm("understand"),
             ).choices[0].message.content
             heard = json.loads(re.search(r"\{.*\}", reply, re.S).group())
             if any(heard.values()):
                 return heard
         except Exception as e:
             print(f"  [chat] model failed, using key words: {type(e).__name__}: {str(e)[:200]}")
+            note("model failed", level="WARNING", status_message=f"{type(e).__name__}: {str(e)[:200]}")
     return by_key_words(desk, text)
 
 
@@ -99,7 +101,7 @@ def in_message(desk, field, value, text):
 
 # --- One turn ---
 
-def talk(desk, session, text):
+def talk(desk, text):
     step = desk.step()
     said = lower(text).strip(" .!")
     if step:
@@ -110,9 +112,9 @@ def talk(desk, session, text):
         if step[0] == "field" and " " not in text.strip() and desk.clean(step[2], text):
             return [desk.set_field(step[2], text)]
 
-    heard = understand(desk, text, session)
+    heard = understand(desk, text)
     if heard.get("problem"):
-        return [diagnose(text, session)]
+        return [diagnose(text)]
     lines = []
     for field, value in (heard.get("fields") or {}).items():
         if field in desk.all_fields and value and in_message(desk, field, value, text):
@@ -159,11 +161,11 @@ def act(desk, answer):
     return ["Bunu bilmem lazım."]
 
 
-def diagnose(text, session):
+def diagnose(text):
     """The ops agent: looks at the real cluster, read-only."""
     try:
         from agent import ask
-        return "🔎 Ops agent cluster'a baktı:\n\n" + ask(text, session)
+        return "🔎 Ops agent cluster'a baktı:\n\n" + ask(text)
     except Exception as e:
         print(f"  [chat] ops agent failed: {type(e).__name__}: {str(e)[:200]}")
         return "Ops agent'a şu an ulaşamıyorum, cluster'a bakamadım."
@@ -184,10 +186,10 @@ def question(desk):
     step = desk.step()
     if not step:
         if "waiting" in desk.status.values():
-            return {"text": f"Şu an senden bir şey beklemiyorum, {desk.approver} onayını bekliyorum.", "buttons": []}
+            return {"text": "Şu an senden bir şey beklemiyorum, onay gelince buraya yazacağım.", "buttons": []}
         if "done" in desk.status.values():
             return {"text": "Hepsi bitti. Çalışmayan bir pod olursa buraya yaz, ops agent bakar.", "buttons": []}
-        return {"text": "Ne lazım? Kendi cümlenle yazabilirsin. Çalışmayan bir pod'u da sorabilirsin.",
+        return {"text": "Selam, ben Dodo. Ne lazım? Kendi cümlenle yazabilirsin, çalışmayan bir pod'u da sorabilirsin.",
                 "buttons": []}
 
     kind, job, field = step
@@ -205,25 +207,25 @@ def question(desk):
             return {"text": rule["ask"], "buttons": [button(v, text=v) for v in rule["choices"].values()]}
         return {"text": f"{rule['ask']} (örnek: {rule['example']})", "buttons": []}
 
-    values = ", ".join(desk.label(f, desk.fields[f]) for f in desk.jobs[job].get("fields", []))
-    note = f"\nBu iş için {desk.approver} onayı gerekiyor." if desk.needs_approval(job) else ""
-    return {"text": f"**{title}** için her şey tamam: {values}.{note}\nBaşlayayım mı?",
+    note = "\nBu iş onay ekranına düşecek." if desk.needs_approval(job) else ""
+    return {"text": f"**{title}** için her şey tamam: {desk.values(job)}.{note}\nBaşlayayım mı?",
             "buttons": [button("Onaya gönder" if note else "Yap", "yes"), button("İhtiyacım yok", "skip")]}
 
 
 def screen(desk, lines):
     ask = question(desk)
     step = desk.step()
+    lines, desk.news = desk.news + lines, []
     text = "\n\n".join([x for x in lines if x] + [ask["text"]])
     return {
         "title": desk.rules["title"],
-        "approver": desk.approver,
+        "flows": [{"id": i, "name": f["name"]} for i, f in FLOWS.items()],
         "start": desk.rules["start"],
         "reply": text,
         "buttons": ask["buttons"],
         "plan": [{"job": j, "title": desk.jobs[j]["title"], "status": desk.status.get(j, "ask"),
                   "now": bool(step and step[1] == j), "result": desk.result.get(j, ""),
-                  "values": [desk.label(f, desk.fields[f]) for f in desk.jobs[j].get("fields", []) if f in desk.fields]}
+                  "ticket": desk.tickets.get(j, {}).get("no", "")}
                  for j in desk.plan()],
         "log": desk.log,
     }
@@ -234,13 +236,9 @@ def screen(desk, lines):
 class Message(BaseModel):
     session: str = Field(min_length=8, max_length=64)
     flow: str = "homelab"  # which rules; read only when the conversation starts
+    who: str = Field("", max_length=60)  # DEMO: typed by hand; from the company login in production
     text: str = Field("", max_length=2000)
     action: str = Field("", pattern="^(|yes|have|open|skip)$")
-
-
-class Approval(BaseModel):
-    session: str
-    job: str
 
 
 @router.get("/chat")
@@ -253,25 +251,29 @@ def chat(body: Message):
     if body.flow not in FLOWS:
         raise HTTPException(404, "no such flow")
     if body.session not in desks and len(desks) >= 500:
-        desks.pop(next(iter(desks)))  # drop the oldest
+        idle = (i for i, d in desks.items() if "waiting" not in d.status.values())
+        desks.pop(next(idle, next(iter(desks))))  # drop the oldest, one without a request if possible
     desk = desks.setdefault(body.session, Desk(body.flow))
-    if body.action:
-        lines = act(desk, body.action)
-    elif body.text.strip():
-        lines = talk(desk, body.session, body.text)
-    else:
-        lines = []
-    return screen(desk, lines)
+    desk.who = body.who.strip()
+    if not body.action and not body.text.strip():  # the page was opened, nothing was said
+        return screen(desk, [])
+
+    asked, written = question(desk), len(desk.log)
+    said = body.text or next((b["label"] for b in asked["buttons"] if b["action"] == body.action), body.action)
+    with trace("dodo", body.session, desk.who, {"question": asked["text"], "user": said}, [desk.flow]) as box:
+        lines = act(desk, body.action) if body.action else talk(desk, body.text)
+        for entry in desk.log[written:]:  # what the rules did
+            note(entry["job"], output=entry["text"])
+        shown = screen(desk, lines)
+        box.update(output=shown["reply"])
+        return {**shown, "trace": link()}
 
 
-@router.post("/chat/approve")
-def approve(body: Approval):
-    """DEMO: open to everyone. In production only the approver may call this, behind a login."""
-    desk = desks.get(body.session)
-    line = desk and desk.approve(body.job)
-    if not line:
-        raise HTTPException(404, "nothing to approve")
-    return screen(desk, [f"{desk.approver} onayladı.", line])
+@router.get("/chat/news/{session}")
+def news(session: str):
+    """The screen asks this every few seconds while a request waits for approval."""
+    desk = desks.get(session)
+    return screen(desk, []) if desk and desk.news else {}
 
 
 app = FastAPI(title="request-chat")  # for running the chat alone on a laptop

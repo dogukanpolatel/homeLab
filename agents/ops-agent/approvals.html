@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dodo Asistan: Onaylar</title>
+<style>
+  :root { --ink:#1c2430; --soft:#5d6878; --line:#dfe4ea; --bg:#f3f5f8; --card:#fff;
+          --main:#c2410c; --main-soft:#fff1e8; --ok:#18794e; --wait:#8a5a00; --bad:#b42318; }
+  * { box-sizing:border-box }
+  body { margin:0; min-height:100vh; color:var(--ink); background:var(--bg);
+         font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; padding-bottom:96px }
+  header { display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:12px 24px; background:var(--card);
+           border-bottom:1px solid var(--line) }
+  h1 { font-size:18px; margin:0 auto 0 0 }
+  h2 { font-size:16px; margin:0 }
+  main { max-width:1080px; margin:0 auto; padding:24px }
+  button, select, input[type=text] { font:inherit; font-size:15px; border:1px solid var(--line); background:var(--card);
+           color:var(--ink); border-radius:8px; padding:8px 14px; min-width:0 }
+  button { cursor:pointer } button:hover { border-color:var(--main) }
+  button.first { background:var(--main); border-color:var(--main); color:#fff }
+  button:disabled { opacity:.5; cursor:default }
+  :focus-visible { outline:2px solid var(--main); outline-offset:2px }
+  input[type=checkbox] { width:18px; height:18px; accent-color:var(--main); margin:0; flex:none }
+  .top { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-bottom:18px }
+  .top p { margin:0 auto 0 0; font-size:18px }
+  .group { background:var(--card); border:1px solid var(--line); border-radius:10px; margin-bottom:18px; overflow:hidden }
+  .group > .head { display:flex; align-items:center; gap:12px; padding:13px 16px; cursor:pointer }
+  .group .count { color:var(--soft); font-size:14px }
+  .row { display:grid; grid-template-columns:18px 76px minmax(0,1.5fr) minmax(0,1.5fr) auto; gap:12px; align-items:center;
+         padding:12px 16px; border-top:1px solid var(--line); cursor:pointer }
+  .row:has(input:checked) { background:var(--main-soft) }
+  .no { font-variant-numeric:tabular-nums; color:var(--soft); font-size:14px }
+  .row div { min-width:0; overflow-wrap:anywhere }
+  .small { font-size:14px; color:var(--soft) }
+  .ok { color:var(--ok) } .warn { color:var(--wait) } .bad { color:var(--bad) }
+  .critical { display:inline-block; font-size:13px; font-weight:600; color:var(--bad); background:#fdecea;
+              border-radius:6px; padding:1px 8px; margin-left:6px }
+  .empty { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:36px 20px; text-align:center }
+  .empty p { margin:0 0 14px }
+  #bar { position:fixed; inset:auto 0 0 0; background:var(--card); border-top:1px solid var(--line); padding:14px 24px;
+         display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:12px }
+  #bar[hidden] { display:none }
+  #past { list-style:none; margin:10px 0 0; padding:0 }
+  #past li { padding:8px 0; border-top:1px solid var(--line); font-size:14px; overflow-wrap:anywhere }
+  dialog { border:0; border-radius:12px; padding:22px; width:min(500px,92vw); color:var(--ink);
+           box-shadow:0 16px 48px #1c243040 }
+  dialog::backdrop { background:#1c243066 }
+  dialog ul { padding-left:20px; margin:12px 0; max-height:40vh; overflow:auto }
+  dialog input { width:100%; margin-top:4px }
+  dialog .end { display:flex; justify-content:flex-end; gap:10px; margin-top:18px }
+  #note { margin:0 0 16px; padding:10px 14px; border-radius:8px; background:#e9f6ef; color:var(--ok) }
+  #note.warn { background:#fff6dd; color:var(--wait) } #note[hidden] { display:none }
+  @media (max-width:760px) {
+    main { padding:16px } header { padding:12px 16px }
+    .row { grid-template-columns:18px minmax(0,1fr) auto } .row > .no { display:none }
+    .row > .checks { grid-column:2 / -1; grid-row:2 }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1><span aria-hidden="true">🦤</span> Dodo Asistan: Onaylar</h1>
+  <input type="text" id="who" maxlength="60" placeholder="Onaylayanın adı" aria-label="Onaylayanın adı" autocomplete="off">
+  <select id="flow" aria-label="Kaynak"><option value="">Hepsi</option></select>
+</header>
+<main>
+  <p id="note" role="status" hidden></p>
+  <div class="top">
+    <p id="total"></p>
+    <button type="button" id="clean">Sorunsuzları seç</button>
+  </div>
+  <div id="list"></div>
+  <section id="past-box" hidden><h2>Son kararlar</h2><ul id="past"></ul></section>
+</main>
+<div id="bar" hidden>
+  <b id="picked"></b>
+  <button type="button" class="first" id="yes">Seçilenleri onayla</button>
+  <button type="button" id="no">Reddet</button>
+</div>
+<dialog id="ask">
+  <form method="dialog">
+    <h2 id="ask-title"></h2>
+    <ul id="ask-list"></ul>
+    <label id="ask-reason">Neden? Talebi açan kişi bunu görecek.<input type="text" id="reason" maxlength="300"></label>
+    <div class="end"><button value="cancel" type="button" id="cancel">Vazgeç</button><button class="first" id="ask-ok"></button></div>
+  </form>
+</dialog>
+<script>
+const $ = id => document.getElementById(id);
+let data = { waiting: [], decisions: [], flows: [] }, picked = new Set(), last = "";
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+const shown = () => data.waiting.filter(r => !$("flow").value || r.flow === $("flow").value);
+const clean = r => !r.critical && r.checks.every(c => c.ok);
+const box = (on, label, change) => {
+  const c = el("input"); c.type = "checkbox"; c.checked = on; c.setAttribute("aria-label", label); c.onchange = change;
+  return c;
+};
+const note = (text, warn) => { $("note").hidden = !text; $("note").textContent = text || ""; $("note").className = warn ? "warn" : ""; };
+
+function draw() {
+  const rows = shown(), groups = new Map();
+  rows.forEach(r => { const k = r.flow_name + "|" + r.job; groups.set(k, [...groups.get(k) || [], r]); });
+  $("total").textContent = rows.length ? `${rows.length} talep onay bekliyor` : "";
+  $("clean").hidden = !rows.some(clean);
+  $("list").replaceChildren(...[...groups.values()].map(list => {
+    const g = el("section", "group"), head = el("label", "head"), name = el("h2", "", list[0].job);
+    const all = box(list.every(r => picked.has(r.no)), `${list[0].job}: hepsini seç`, e => {
+      list.forEach(r => e.target.checked ? picked.add(r.no) : picked.delete(r.no)); draw(); });
+    all.indeterminate = !all.checked && list.some(r => picked.has(r.no));
+    head.append(all, name, el("span", "count", `${list[0].flow_name}, ${list.length} talep`));
+    g.append(head, ...list.map(r => {
+      const row = el("label", "row"), what = el("div"), checks = el("div", "small checks");
+      what.append(el("b", "", r.values));
+      if (r.critical) what.append(el("span", "critical", "Kritik"));
+      what.append(el("div", "small", `${r.who}, ${r.minutes < 1 ? "az önce" : r.minutes + " dk önce"}`));
+      r.checks.forEach(c => checks.append(el("div", c.ok ? "ok" : "warn", (c.ok ? "✓ " : "! ") + c.text)));
+      if (!r.checks.length) checks.append(el("div", "", "Ön koşulu yok"));
+      const one = el("button", "", "Reddet"); one.type = "button";
+      one.onclick = e => { e.preventDefault(); ask([r], false); };
+      row.append(box(picked.has(r.no), r.no, e => {
+        e.target.checked ? picked.add(r.no) : picked.delete(r.no); draw(); }), el("span", "no", r.no), what, checks, one);
+      return row;
+    }));
+    return g;
+  }));
+  if (!rows.length) {
+    const e = el("div", "empty"), b = el("button", "", "Örnek talepleri yükle");
+    b.type = "button";
+    b.onclick = async () => {
+      const flows = $("flow").value ? [$("flow").value] : data.flows.map(f => f.id);
+      for (const flow of flows) await send("/approvals/samples", { flow });
+      load();
+    };
+    e.append(el("p", "", "Bekleyen onay yok. Yeni talepler buraya kendiliğinden düşer."), b);
+    $("list").append(e);
+  }
+  const mine = rows.filter(r => picked.has(r.no));
+  $("bar").hidden = !mine.length;
+  $("picked").textContent = `${mine.length} talep seçili`;
+  $("past-box").hidden = !data.decisions.length;
+  $("past").replaceChildren(...data.decisions.map(d => {
+    const li = el("li");
+    li.append(el("b", d.approved ? "ok" : "bad", d.approved ? "Onaylandı " : "Reddedildi "),
+      `${d.no} ${d.job}: ${d.values}. ${d.who}, ${d.time}${d.reason ? ". Neden: " + d.reason : ""}`);
+    return li;
+  }));
+}
+const send = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+async function load() {
+  try {
+    const text = await (await fetch("/approvals/list")).text();
+    if (text === last) return;  // nothing new: leave the screen alone
+    last = text;
+    data = JSON.parse(text);
+    const open = new Set(data.waiting.map(r => r.no));
+    picked = new Set([...picked].filter(no => open.has(no)));
+    const chosen = $("flow").value;
+    $("flow").replaceChildren(new Option("Hepsi", ""), ...data.flows.map(f => new Option(f.name, f.id, false, f.id === chosen)));
+    draw();
+  } catch (e) { note("Sunucuya ulaşamadım, tekrar deniyorum.", true); last = ""; }
+}
+function ask(rows, approve) {
+  if (!$("who").value.trim()) { note("Önce sağ üste adını yaz, karar senin adınla kaydedilecek.", true); $("who").focus(); return; }
+  const critical = rows.filter(r => !clean(r));
+  if (approve && !critical.length) return decide(rows, true);
+  $("ask-title").textContent = approve
+    ? `Seçtiklerinin ${critical.length} tanesine dikkat et` : `${rows.length} talebi reddediyorsun`;
+  $("ask-list").replaceChildren(...(approve ? critical : rows).map(r => el("li", "",
+    `${r.no} ${r.job}: ${r.values}` + (!approve ? "" : r.critical ? " (kritik)" : " (ön koşulu doğrulanmadı)"))));
+  $("ask-reason").hidden = approve;
+  $("reason").required = !approve;
+  $("reason").value = "";
+  $("ask-ok").textContent = approve ? `Yine de ${rows.length} talebi onayla` : "Reddet";
+  $("ask").querySelector("form").onsubmit = () => decide(rows, approve, $("reason").value);
+  $("ask").showModal();
+}
+async function decide(rows, approve, reason = "") {
+  const r = await send("/approvals/decide", { numbers: rows.map(r => r.no), approve, who: $("who").value, reason });
+  if (!r.ok) return note("Karar kaydedilemedi, tekrar dener misin?", true);
+  const d = await r.json();
+  note([d.done.length ? `${d.done.length} talep ${approve ? "onaylandı" : "reddedildi"}.` : "", ...d.refused].filter(Boolean).join(" "),
+    d.refused.length > 0);
+  await load();
+}
+$("yes").onclick = () => ask(shown().filter(r => picked.has(r.no)), true);
+$("no").onclick = () => ask(shown().filter(r => picked.has(r.no)), false);
+$("cancel").onclick = () => $("ask").close();
+$("clean").onclick = () => { picked = new Set(shown().filter(clean).map(r => r.no)); draw(); };
+$("flow").onchange = draw;
+$("who").value = localStorage.getItem("dodo-approver") || "";
+$("who").onchange = () => localStorage.setItem("dodo-approver", $("who").value.trim());
+load();
+setInterval(load, 3000);
+</script>
+</body>
+</html>

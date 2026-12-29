@@ -5,4 +5,7 @@
 !desk.py
 !flows/
 !chat.html
+!approvals.py
+!tracing.py
+!approvals.html
 !requirements.txt
