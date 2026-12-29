@@ -3,6 +3,6 @@
 !server.py
 !chat.py
 !desk.py
-!flows.yaml
+!flows/
 !chat.html
 !requirements.txt

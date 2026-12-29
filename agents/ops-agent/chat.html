@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DevOps Asistanı</title>
+<title>Homelab Asistanı</title>
 <style>
   :root { --ink:#1c2430; --soft:#5d6878; --line:#dfe4ea; --bg:#f3f5f8; --card:#fff;
           --main:#c2410c; --main-soft:#fff1e8; --ok:#18794e; --wait:#8a5a00; }
@@ -15,7 +15,8 @@
   header h1 { font-size:18px; margin:0 }
   header h1, header button { white-space:nowrap }
   header .demo { font-size:13px; color:var(--wait); background:#fff6dd; padding:3px 10px; border-radius:6px }
-  header button { margin-left:auto }
+  header select { margin-left:auto; font:inherit; font-size:15px; padding:8px 10px; border-radius:8px;
+                  border:1px solid var(--line); background:var(--card); color:var(--ink) }
   main { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) 380px }
   .chat { display:flex; flex-direction:column; min-height:0 }
   #talk { flex:1; overflow-y:auto; padding:24px; display:flex; flex-direction:column; gap:12px }
@@ -31,7 +32,7 @@
   button { font:inherit; font-size:15px; cursor:pointer; border:1px solid var(--line); background:var(--card);
            color:var(--ink); border-radius:8px; padding:8px 14px }
   button:hover { border-color:var(--main) }
-  button:focus-visible, input:focus-visible { outline:2px solid var(--main); outline-offset:2px }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline:2px solid var(--main); outline-offset:2px }
   button.first { background:var(--main); border-color:var(--main); color:#fff }
   button:disabled { opacity:.5; cursor:default }
   form { display:flex; gap:10px; padding:14px 24px 20px }
@@ -62,28 +63,31 @@
 </head>
 <body>
 <header>
-  <h1>DevOps Asistanı</h1>
+  <h1 id="title">Homelab Asistanı</h1>
   <span class="demo">Demo: işlemler simülasyon</span>
+  <select id="flow" aria-label="Kural seti">
+    <option value="homelab">Homelab</option>
+    <option value="company">Şirket örneği</option>
+  </select>
   <button id="reset" type="button">Yeni sohbet</button>
 </header>
 <main>
   <div class="chat">
     <div id="talk" aria-live="polite"></div>
     <form id="form">
-      <input id="text" autocomplete="off" maxlength="2000" aria-label="Mesaj" placeholder="Ne lazım? Örnek: Yeni servis açacağım">
+      <input id="text" autocomplete="off" maxlength="2000" aria-label="Mesaj" placeholder="Ne lazım?">
       <button class="first" id="send">Gönder</button>
     </form>
   </div>
   <aside>
     <section><h2>İş planı</h2><ol id="plan"></ol></section>
-    <section id="queue-box" hidden><h2>DevOps ekranı</h2><div id="queue"></div></section>
+    <section id="queue-box" hidden><h2 id="approver"></h2><div id="queue"></div></section>
     <section><h2>Kayıt</h2><ol id="log"></ol></section>
   </aside>
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const START = ["Yeni servis açacağım", "Bitbucket repo lazım", "ArgoCD tanımı istiyorum", "Canlıya çıkacağım"];
-const STATE = { ask:["○","sorulacak"], open:["○","sırada"], waiting:["◷","DevOps onayı bekliyor"],
+const STATE = { ask:["○","sorulacak"], open:["○","sırada"], waiting:["◷","onay bekliyor"],
                 done:["✓","yapıldı"], have:["✓","zaten vardı"], skipped:["–","ihtiyaç yok"] };
 let session, busy = false;
 
@@ -121,6 +125,8 @@ function choices(list) {
   $("talk").scrollTop = $("talk").scrollHeight;
 }
 function draw(s) {
+  document.title = $("title").textContent = s.title;
+  $("approver").textContent = s.approver + " ekranı";
   $("plan").replaceChildren(...s.plan.map(p => {
     const li = el("li", p.status + (p.now ? " now" : ""));
     if (p.now) li.setAttribute("aria-current", "step");
@@ -155,14 +161,14 @@ async function post(url, body) {
   const wait = say("bot", "Bakıyorum…");
   try {
     const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
-                                 body: JSON.stringify({ session, ...body }) });
+                                 body: JSON.stringify({ session, flow: $("flow").value, ...body }) });
     if (!r.ok) throw new Error(r.status);
     const s = await r.json();
     wait.remove();
     say("bot", s.reply);
     draw(s);
     if (s.buttons.length) choices(s.buttons);
-    else if (!s.plan.length) choices(START.map(t => ({ label: t, text: t })));
+    else if (!s.plan.length) choices(s.start.map(t => ({ label: t, text: t })));
   } catch (e) {
     wait.remove();
     say("bot", "Sunucuya ulaşamadım. Mesajını tekrar gönderir misin?");
@@ -189,7 +195,7 @@ function start() {
   $("talk").replaceChildren();
   post("/chat", {});
 }
-$("reset").onclick = start;
+$("reset").onclick = $("flow").onchange = start;
 start();
 </script>
 </body>

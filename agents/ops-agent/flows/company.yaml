@@ -1,9 +1,9 @@
-# Rules of the request chat. The code enforces them; the model only reads the user's words.
-#
-# needs:    these come first, and the reason is shown to the developer
-# fields:   what has to be known before the job runs (asked once, shared by all jobs)
-# approval: a person from DevOps has to approve; or only when a field has a given value
-# done:     the result line; may only use the job's own fields
+# The same chat with the rules of a software company: an example that shows only
+# the rules change, not the code. What each key means: see homelab.yaml.
+
+title: DevOps Asistanı
+approver: DevOps
+start: [Yeni servis açacağım, Bitbucket repo lazım, ArgoCD tanımı istiyorum, Canlıya çıkacağım]
 
 fields:
   team:

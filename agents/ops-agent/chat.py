@@ -1,7 +1,7 @@
-"""Chat screen for developer requests.
+"""Chat screen for requests: a new agent, a key, an address...
 
 The model turns a free sentence into data (which job, which values). It cannot run
-or approve anything: flows.yaml decides the steps, a button press runs them.
+or approve anything: flows/*.yaml decides the steps, a button press runs them.
 Without a model the buttons and key words still work:  uvicorn chat:app
 """
 import json
@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse
 from openai import OpenAI
 from pydantic import BaseModel, Field
 
-from desk import BUNDLES, FIELDS, JOBS, Desk, clean, label, lower, slug
+from desk import FLOWS, Desk, lower, slug
 
 MODEL = "deepseek-flash"
 llm = None
@@ -44,48 +44,56 @@ answer: the user's answer to the current question: "yes", "no", "have" (it exist
   "skip" (they do not need it), or null.
 problem: true when something that runs is broken and they want to know why (a pod, an error).
 reply: only when they ask a general question: a short answer in Turkish, two sentences at most.
-  You cannot run or approve anything, and never say that you did.""" % (
-    "\n".join(f"  {i}: {x['title']}" for i, x in {**BUNDLES, **JOBS}.items()),
-    "\n".join(f"  {i}: {x['ask']}" + (f" one of {list(x['choices'])}" if "choices" in x else "")
-              for i, x in FIELDS.items()),
-)
+  You cannot run or approve anything, and never say that you did."""
+
+
+def prompt(desk):
+    jobs = "\n".join(f"  {i}: {x['title']}" for i, x in {**desk.bundles, **desk.jobs}.items())
+    fields = "\n".join(f"  {i}: {x['ask']}" + (f" one of {list(x['choices'])}" if "choices" in x else "")
+                       for i, x in desk.all_fields.items())
+    return PROMPT % (jobs, fields)
 
 
 # --- Understanding a message ---
 
-def understand(text, question, session):
-    """Ask the model. Key words are the fallback when it is missing or fails."""
+def understand(desk, text, session):
+    """Ask the model. Key words are the fallback when it is missing, fails or finds nothing."""
     if llm:
         try:
             reply = llm.chat.completions.create(
                 model=MODEL,
                 messages=[
-                    {"role": "system", "content": PROMPT},
-                    {"role": "user", "content": f"Current question: {question}\nMessage: {text}"},
+                    {"role": "system", "content": prompt(desk)},
+                    {"role": "user", "content": f"Current question: {question(desk)['text']}\nMessage: {text}"},
                 ],
                 extra_body={"metadata": {"trace_name": "request-chat", "session_id": session,
                                          "trace_user_id": "ops-agent"}},
             ).choices[0].message.content
-            return json.loads(re.search(r"\{.*\}", reply, re.S).group())
+            heard = json.loads(re.search(r"\{.*\}", reply, re.S).group())
+            if any(heard.values()):
+                return heard
         except Exception as e:
             print(f"  [chat] model failed, using key words: {type(e).__name__}: {str(e)[:200]}")
-    return by_key_words(text)
+    return by_key_words(desk, text)
 
 
-def by_key_words(text):
+def by_key_words(desk, text):
     text = lower(text)
     if any(w in text for w in ("neden", "niye", "çalışmıyor", "crash")):
         return {"problem": True}
-    for names in (BUNDLES, JOBS):
-        if found := [i for i, x in names.items() if any(w in text for w in x["words"])]:
+    for names in (desk.bundles, desk.jobs):
+        if found := [i for i, x in names.items()
+                     if any(all(part in text for part in w.split()) for w in x["words"])]:
             return {"jobs": found}
     return {}
 
 
-def in_message(field, value, text):
+def in_message(desk, field, value, text):
     """Keep only what the user really wrote: the model must not fill in a value itself."""
-    if "choices" in FIELDS[field]:
-        return True
+    step = desk.step()
+    if "choices" in desk.all_fields[field]:
+        asked = step and step[2] == field  # "sadece ben" can answer the open question
+        return asked or slug(value) in slug(text) or slug(desk.label(field, value)) in slug(text)
     return all(slug(part) in slug(text) for part in str(value).split(","))
 
 
@@ -99,21 +107,21 @@ def talk(desk, session, text):
             if said in words:
                 return act(desk, answer)
         # A plain value for the asked field needs no model
-        if step[0] == "field" and " " not in text.strip() and clean(step[2], text):
+        if step[0] == "field" and " " not in text.strip() and desk.clean(step[2], text):
             return [desk.set_field(step[2], text)]
 
-    heard = understand(text, question(desk)["text"], session)
+    heard = understand(desk, text, session)
     if heard.get("problem"):
         return [diagnose(text, session)]
     lines = []
     for field, value in (heard.get("fields") or {}).items():
-        if field in FIELDS and value and in_message(field, value, text):
+        if field in desk.all_fields and value and in_message(desk, field, value, text):
             lines.append(desk.set_field(field, value))
-    jobs = [j for j in heard.get("jobs") or [] if j in JOBS or j in BUNDLES]
+    jobs = [j for j in heard.get("jobs") or [] if j in desk.jobs or j in desk.bundles]
     before = desk.plan()
     for job in jobs:
         if desk.status.get(job) in ("done", "waiting"):
-            lines.append(f"{JOBS[job]['title']} bu sohbette işlendi. Başka bir servis için yeni sohbet aç.")
+            lines.append(f"{desk.jobs[job]['title']} bu sohbette işlendi. Başka biri için yeni sohbet aç.")
         desk.want(job)
     if desk.plan() != before:
         lines.append(overview(desk))
@@ -176,14 +184,14 @@ def question(desk):
     step = desk.step()
     if not step:
         if "waiting" in desk.status.values():
-            return {"text": "Şu an senden bir şey beklemiyorum, DevOps onayını bekliyorum.", "buttons": []}
+            return {"text": f"Şu an senden bir şey beklemiyorum, {desk.approver} onayını bekliyorum.", "buttons": []}
         if "done" in desk.status.values():
             return {"text": "Hepsi bitti. Çalışmayan bir pod olursa buraya yaz, ops agent bakar.", "buttons": []}
         return {"text": "Ne lazım? Kendi cümlenle yazabilirsin. Çalışmayan bir pod'u da sorabilirsin.",
                 "buttons": []}
 
     kind, job, field = step
-    title = JOBS[job]["title"]
+    title = desk.jobs[job]["title"]
     if kind == "ask":
         if parent := desk.needed_by(job):
             why = desk.needs(parent)[job]
@@ -192,13 +200,13 @@ def question(desk):
         return {"text": f"**{title}** ister misin?",
                 "buttons": [button("Evet, isterim", "open"), button("İhtiyacım yok", "skip")]}
     if kind == "field":
-        rule = FIELDS[field]
+        rule = desk.all_fields[field]
         if "choices" in rule:
             return {"text": rule["ask"], "buttons": [button(v, text=v) for v in rule["choices"].values()]}
         return {"text": f"{rule['ask']} (örnek: {rule['example']})", "buttons": []}
 
-    values = ", ".join(label(f, desk.fields[f]) for f in JOBS[job].get("fields", []))
-    note = "\nBu iş DevOps onayı istiyor, onaya göndereceğim." if desk.needs_approval(job) else ""
+    values = ", ".join(desk.label(f, desk.fields[f]) for f in desk.jobs[job].get("fields", []))
+    note = f"\nBu iş için {desk.approver} onayı gerekiyor." if desk.needs_approval(job) else ""
     return {"text": f"**{title}** için her şey tamam: {values}.{note}\nBaşlayayım mı?",
             "buttons": [button("Onaya gönder" if note else "Yap", "yes"), button("İhtiyacım yok", "skip")]}
 
@@ -208,11 +216,14 @@ def screen(desk, lines):
     step = desk.step()
     text = "\n\n".join([x for x in lines if x] + [ask["text"]])
     return {
+        "title": desk.rules["title"],
+        "approver": desk.approver,
+        "start": desk.rules["start"],
         "reply": text,
         "buttons": ask["buttons"],
-        "plan": [{"job": j, "title": JOBS[j]["title"], "status": desk.status.get(j, "ask"),
+        "plan": [{"job": j, "title": desk.jobs[j]["title"], "status": desk.status.get(j, "ask"),
                   "now": bool(step and step[1] == j), "result": desk.result.get(j, ""),
-                  "values": [label(f, desk.fields[f]) for f in JOBS[j].get("fields", []) if f in desk.fields]}
+                  "values": [desk.label(f, desk.fields[f]) for f in desk.jobs[j].get("fields", []) if f in desk.fields]}
                  for j in desk.plan()],
         "log": desk.log,
     }
@@ -222,6 +233,7 @@ def screen(desk, lines):
 
 class Message(BaseModel):
     session: str = Field(min_length=8, max_length=64)
+    flow: str = "homelab"  # which rules; read only when the conversation starts
     text: str = Field("", max_length=2000)
     action: str = Field("", pattern="^(|yes|have|open|skip)$")
 
@@ -238,9 +250,11 @@ def page():
 
 @router.post("/chat")
 def chat(body: Message):
+    if body.flow not in FLOWS:
+        raise HTTPException(404, "no such flow")
     if body.session not in desks and len(desks) >= 500:
         desks.pop(next(iter(desks)))  # drop the oldest
-    desk = desks.setdefault(body.session, Desk())
+    desk = desks.setdefault(body.session, Desk(body.flow))
     if body.action:
         lines = act(desk, body.action)
     elif body.text.strip():
@@ -252,12 +266,12 @@ def chat(body: Message):
 
 @router.post("/chat/approve")
 def approve(body: Approval):
-    """DEMO: open to everyone. In production only DevOps may call this, behind a login."""
+    """DEMO: open to everyone. In production only the approver may call this, behind a login."""
     desk = desks.get(body.session)
     line = desk and desk.approve(body.job)
     if not line:
         raise HTTPException(404, "nothing to approve")
-    return screen(desk, ["DevOps onayladı.", line])
+    return screen(desk, [f"{desk.approver} onayladı.", line])
 
 
 app = FastAPI(title="request-chat")  # for running the chat alone on a laptop
