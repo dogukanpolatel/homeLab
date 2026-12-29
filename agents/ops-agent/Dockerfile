@@ -16,4 +16,5 @@ COPY flows/ flows/
 # Not root. A number, so Kubernetes can check it (runAsNonRoot).
 USER 10001
 EXPOSE 8080
-CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8080"]
+# Keep idle connections longer than the default 5 seconds: a tunnel in between drops them badly.
+CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8080", "--timeout-keep-alive", "75"]

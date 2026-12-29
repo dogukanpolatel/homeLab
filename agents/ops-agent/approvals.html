@@ -61,7 +61,6 @@
 <body>
 <header>
   <h1><span aria-hidden="true">🦤</span> Dodo Asistan: Onaylar</h1>
-  <input type="text" id="who" maxlength="60" placeholder="Onaylayanın adı" aria-label="Onaylayanın adı" autocomplete="off">
   <select id="flow" aria-label="Kaynak"><option value="">Hepsi</option></select>
 </header>
 <main>
@@ -88,6 +87,7 @@
 </dialog>
 <script>
 const $ = id => document.getElementById(id);
+let failed = 0;  // polls in a row without an answer
 let data = { waiting: [], decisions: [], flows: [] }, picked = new Set(), last = "";
 
 function el(tag, cls, text) {
@@ -148,14 +148,24 @@ function draw() {
   $("past").replaceChildren(...data.decisions.map(d => {
     const li = el("li");
     li.append(el("b", d.approved ? "ok" : "bad", d.approved ? "Onaylandı " : "Reddedildi "),
-      `${d.no} ${d.job}: ${d.values}. ${d.who}, ${d.time}${d.reason ? ". Neden: " + d.reason : ""}`);
+      `${d.no} ${d.job}: ${d.values}. ${d.time}${d.reason ? ". Neden: " + d.reason : ""}`);
     return li;
   }));
 }
 const send = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+// A short break in the connection: send the same decision again. Its id keeps the server from doing it twice.
+async function patient(url, body) {
+  body.id = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+  for (let left = 4; ; left--) {
+    try { const r = await send(url, body); return r.ok ? await r.json() : null; }
+    catch (e) { if (!left) return null; await new Promise(r => setTimeout(r, 1500)); }
+  }
+}
 async function load() {
   try {
     const text = await (await fetch("/approvals/list")).text();
+    if (failed >= 3) note("");
+    failed = 0;
     if (text === last) return;  // nothing new: leave the screen alone
     last = text;
     data = JSON.parse(text);
@@ -164,10 +174,9 @@ async function load() {
     const chosen = $("flow").value;
     $("flow").replaceChildren(new Option("Hepsi", ""), ...data.flows.map(f => new Option(f.name, f.id, false, f.id === chosen)));
     draw();
-  } catch (e) { note("Sunucuya ulaşamadım, tekrar deniyorum.", true); last = ""; }
+  } catch (e) { if (++failed === 3) note("Bağlantı koptu, tekrar deniyorum.", true); }
 }
 function ask(rows, approve) {
-  if (!$("who").value.trim()) { note("Önce sağ üste adını yaz, karar senin adınla kaydedilecek.", true); $("who").focus(); return; }
   const critical = rows.filter(r => !clean(r));
   if (approve && !critical.length) return decide(rows, true);
   $("ask-title").textContent = approve
@@ -182,11 +191,10 @@ function ask(rows, approve) {
   $("ask").showModal();
 }
 async function decide(rows, approve, reason = "") {
-  const r = await send("/approvals/decide", { numbers: rows.map(r => r.no), approve, who: $("who").value, reason });
-  if (!r.ok) return note("Karar kaydedilemedi, tekrar dener misin?", true);
-  const d = await r.json();
-  note([d.done.length ? `${d.done.length} talep ${approve ? "onaylandı" : "reddedildi"}.` : "", ...d.refused].filter(Boolean).join(" "),
-    d.refused.length > 0);
+  const saved = await patient("/approvals/decide", { numbers: rows.map(r => r.no), approve, reason });
+  if (!saved) return note("Karar kaydedilemedi, tekrar dener misin?", true);
+  const { done } = saved;
+  note(done.length ? `${done.length} talep ${approve ? "onaylandı" : "reddedildi"}.` : "Bu talepler zaten karara bağlanmış.");
   await load();
 }
 $("yes").onclick = () => ask(shown().filter(r => picked.has(r.no)), true);
@@ -194,8 +202,6 @@ $("no").onclick = () => ask(shown().filter(r => picked.has(r.no)), false);
 $("cancel").onclick = () => $("ask").close();
 $("clean").onclick = () => { picked = new Set(shown().filter(clean).map(r => r.no)); draw(); };
 $("flow").onchange = draw;
-$("who").value = localStorage.getItem("dodo-approver") || "";
-$("who").onchange = () => localStorage.setItem("dodo-approver", $("who").value.trim());
 load();
 setInterval(load, 3000);
 </script>

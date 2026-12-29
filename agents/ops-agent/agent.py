@@ -153,6 +153,6 @@ def loop(question):
 
 
 if __name__ == "__main__":
-    with trace("ops-agent", str(uuid.uuid4()), "laptop", sys.argv[1]):
+    with trace("ops-agent", str(uuid.uuid4()), sys.argv[1]):
         print(ask(sys.argv[1]))
     langfuse.flush()  # send the trace before the program ends

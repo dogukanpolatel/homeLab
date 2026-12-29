@@ -70,13 +70,27 @@ def understand(desk, text):
                 ],
                 **for_litellm("understand"),
             ).choices[0].message.content
-            heard = json.loads(re.search(r"\{.*\}", reply, re.S).group())
+            heard = tidy(json.loads(re.search(r"\{.*\}", reply, re.S).group()))
             if any(heard.values()):
                 return heard
         except Exception as e:
             print(f"  [chat] model failed, using key words: {type(e).__name__}: {str(e)[:200]}")
             note("model failed", level="WARNING", status_message=f"{type(e).__name__}: {str(e)[:200]}")
     return by_key_words(desk, text)
+
+
+def tidy(heard):
+    """The model may write 5 for "5", or one word for a list. Bring it into the shape we expect."""
+    jobs, fields = heard.get("jobs"), heard.get("fields")
+    jobs = [jobs] if isinstance(jobs, str) else jobs if isinstance(jobs, list) else []
+    fields = fields if isinstance(fields, dict) else {}
+    return {
+        "jobs": [j for j in jobs if isinstance(j, str)],
+        "fields": {f: str(v) for f, v in fields.items() if isinstance(v, (str, int, float))},
+        "answer": heard["answer"] if isinstance(heard.get("answer"), str) else None,
+        "problem": heard.get("problem") is True,
+        "reply": heard["reply"] if isinstance(heard.get("reply"), str) else "",
+    }
 
 
 def by_key_words(desk, text):
@@ -133,7 +147,7 @@ def talk(desk, text):
             return ["Başlamam için butona bas ya da sadece “evet” yaz."]
         return act(desk, heard["answer"])
     if heard.get("reply"):
-        lines.append(str(heard["reply"]))
+        lines.append(heard["reply"])
     if not lines and step and step[0] == "field":
         lines.append(desk.set_field(step[2], text))
     return lines or ["Tam anlayamadım, başka türlü yazar mısın?"]
@@ -236,7 +250,7 @@ def screen(desk, lines):
 class Message(BaseModel):
     session: str = Field(min_length=8, max_length=64)
     flow: str = "homelab"  # which rules; read only when the conversation starts
-    who: str = Field("", max_length=60)  # DEMO: typed by hand; from the company login in production
+    id: str = Field("", max_length=64)  # the same id again: the answer got lost on the way
     text: str = Field("", max_length=2000)
     action: str = Field("", pattern="^(|yes|have|open|skip)$")
 
@@ -254,13 +268,19 @@ def chat(body: Message):
         idle = (i for i, d in desks.items() if "waiting" not in d.status.values())
         desks.pop(next(idle, next(iter(desks))))  # drop the oldest, one without a request if possible
     desk = desks.setdefault(body.session, Desk(body.flow))
-    desk.who = body.who.strip()
+    with desk.lock:
+        if not body.id or desk.answered[0] != body.id:
+            desk.answered = body.id, answer(desk, body)
+        return desk.answered[1]
+
+
+def answer(desk, body):
     if not body.action and not body.text.strip():  # the page was opened, nothing was said
         return screen(desk, [])
 
     asked, written = question(desk), len(desk.log)
     said = body.text or next((b["label"] for b in asked["buttons"] if b["action"] == body.action), body.action)
-    with trace("dodo", body.session, desk.who, {"question": asked["text"], "user": said}, [desk.flow]) as box:
+    with trace("dodo", body.session, {"question": asked["text"], "user": said}, [desk.flow]) as box:
         lines = act(desk, body.action) if body.action else talk(desk, body.text)
         for entry in desk.log[written:]:  # what the rules did
             note(entry["job"], output=entry["text"])
@@ -270,10 +290,18 @@ def chat(body: Message):
 
 
 @router.get("/chat/news/{session}")
-def news(session: str):
+def news(session: str, id: str = ""):
     """The screen asks this every few seconds while a request waits for approval."""
     desk = desks.get(session)
-    return screen(desk, []) if desk and desk.news else {}
+    if not desk:
+        return {}
+    with desk.lock:
+        if id and desk.answered[0] == id:
+            return desk.answered[1]
+        if not desk.news:
+            return {}
+        desk.answered = id, screen(desk, [])
+        return desk.answered[1]
 
 
 app = FastAPI(title="request-chat")  # for running the chat alone on a laptop

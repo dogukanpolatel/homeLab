@@ -14,8 +14,7 @@
            border-bottom:1px solid var(--line) }
   header h1 { font-size:18px; margin:0 }
   header h1, header button { white-space:nowrap }
-  header input { flex:0 1 150px; margin-left:auto; font-size:15px; padding:8px 10px }
-  header select { font:inherit; font-size:15px; padding:8px 10px; border-radius:8px;
+  header select { margin-left:auto; font:inherit; font-size:15px; padding:8px 10px; border-radius:8px;
                   border:1px solid var(--line); background:var(--card); color:var(--ink) }
   main { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) 380px }
   .chat { display:flex; flex-direction:column; min-height:0 }
@@ -66,7 +65,6 @@
 <body>
 <header>
   <h1><span aria-hidden="true">🦤</span> <span id="title">Dodo Asistan</span></h1>
-  <input id="who" maxlength="60" placeholder="Adın" aria-label="Adın" autocomplete="off">
   <select id="flow" aria-label="Kural seti"><option value="homelab">Homelab</option></select>
   <button id="reset" type="button">Yeni sohbet</button>
 </header>
@@ -171,11 +169,22 @@ setInterval(async () => {
   if (busy || !waits) return;
   const asked = session;
   try {
-    const s = await (await fetch("/chat/news/" + asked)).json();
-    if (!s.reply || asked !== session) return;
+    const s = await patient(`/chat/news/${asked}?id=${newId()}`);
+    if (!s?.reply || asked !== session) return;
     if (busy) say("bot", s.reply); else show(s);  // busy: the running answer draws the rest
   } catch (e) { /* try again next time */ }
 }, 3000);
+const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+// The connection broke, or hangs: send the same message again. Its id keeps the server from doing it twice.
+async function patient(url, options) {
+  for (let left = 4; ; left--) {
+    try {
+      const r = await fetch(url, { ...options, signal: AbortSignal.timeout(45000) });
+      return r.ok ? await r.json() : null;  // null: the server answered with an error
+    }
+    catch (e) { if (!left) throw e; await new Promise(r => setTimeout(r, 1500)); }
+  }
+}
 async function post(url, body) {
   if (busy) return;
   busy = true;
@@ -183,15 +192,15 @@ async function post(url, body) {
   document.querySelectorAll(".choices").forEach(c => c.remove());
   const wait = say("bot", "Bakıyorum…");
   try {
-    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
-                                 body: JSON.stringify({ session, flow: $("flow").value, who: $("who").value, ...body }) });
-    if (!r.ok) throw new Error(r.status);
-    const s = await r.json();
+    const s = await patient(url, { method: "POST", headers: { "Content-Type": "application/json" },
+                                 body: JSON.stringify({ session, id: newId(), flow: $("flow").value, ...body }) });
+    if (!s) throw new Error("server");
     wait.remove();
     show(s);
   } catch (e) {
     wait.remove();
-    say("bot", "Sunucuya ulaşamadım. Mesajını tekrar gönderir misin?");
+    say("bot", e.message === "server" ? "Bende bir hata oldu. Mesajını tekrar gönderir misin?"
+                                      : "Bağlantı koptu. Mesajını birazdan tekrar gönderir misin?");
   }
   busy = false;
   $("send").disabled = false;
@@ -212,12 +221,10 @@ $("form").onsubmit = e => {
 function start() {
   if (busy) return;
   waits = false;
-  session = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+  session = newId();
   $("talk").replaceChildren();
   post("/chat", {});
 }
-$("who").value = localStorage.getItem("dodo-user") || "";
-$("who").onchange = () => localStorage.setItem("dodo-user", $("who").value.trim());
 $("reset").onclick = $("flow").onchange = start;
 start();
 </script>

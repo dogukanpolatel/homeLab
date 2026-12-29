@@ -1,7 +1,6 @@
 # The same chat with company rules. What each key means: see homelab.yaml.
 
 name: THY
-four_eyes: true  # nobody approves their own request
 title: Dodo Asistan
 start: [Yeni servis açacağım, Bitbucket repo lazım, ArgoCD tanımı istiyorum, Canlıya çıkacağım]
 

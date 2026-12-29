@@ -37,11 +37,10 @@ if ON:
 
 
 @contextmanager
-def trace(name, session, user, input, tags=()):
+def trace(name, session, input, tags=()):
     """The outer box: one message, or one decision."""
-    user = user or "isimsiz"
-    current.set({"trace_name": name, "session_id": session, "trace_user_id": user})
-    with propagate_attributes(trace_name=name, session_id=session, user_id=user, tags=list(tags)):
+    current.set({"trace_name": name, "session_id": session, "trace_user_id": name})
+    with propagate_attributes(trace_name=name, session_id=session, user_id=name, tags=list(tags)):
         with langfuse.start_as_current_observation(name=name, input=input) as span:
             yield span
 
