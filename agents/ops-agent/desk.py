@@ -35,8 +35,8 @@ class Desk:
     ask -> have (already exists) or skipped (not needed)
     """
 
-    def __init__(self, flow, who=""):
-        self.flow, self.who = flow, who
+    def __init__(self, flow):
+        self.flow = flow
         self.rules = FLOWS[flow]
         self.jobs, self.bundles = self.rules["jobs"], self.rules["bundles"]
         self.all_fields = self.rules["fields"]
@@ -208,6 +208,7 @@ class Desk:
 
     def finish(self, job):
         values = {f: self.label(f, v) for f, v in self.fields.items()}
+        values |= {f"{f}_id": v for f, v in self.fields.items()}
         self.result[job], shown = execute(self.jobs[job], values)
         self.status[job] = "done"
         self.write(job, self.result[job])

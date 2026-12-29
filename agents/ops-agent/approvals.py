@@ -33,7 +33,6 @@ def row(desk, job):
         "flow": desk.flow,
         "flow_name": desk.rules["name"],
         "job": desk.jobs[job]["title"],
-        "who": desk.who or "sohbetten",
         "values": desk.values(job),
         "minutes": int((time.time() - ticket["since"]) / 60),
         "critical": desk.critical(job),
@@ -103,7 +102,7 @@ def samples(body: Samples):
     if body.flow not in FLOWS:
         raise HTTPException(404, "no such flow")
     for sample in FLOWS[body.flow].get("samples", []):
-        desk = Desk(body.flow, sample["who"])
+        desk = Desk(body.flow)
         job = sample["job"]
         desk.wanted, desk.status[job] = [job], "open"
         for need in desk.needs(job):

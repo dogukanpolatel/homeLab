@@ -7,12 +7,13 @@
 # fields:   what has to be known before the job runs (asked once, shared by all jobs)
 # approval: a person has to approve; or only when a field has a given value
 # critical: a value that matches makes the request critical on the approval screen
-# done:     the result line; done and show may only use the job's own fields
+# done:     the result line; done and show may only use the job's own fields.
+#           {x} is the label of a choice, {x_id} its key
 # show:     the file or command that belongs to the job
 
 name: Homelab
 title: Dodo Asistan
-start: [Yeni agent kuracağım, Yeni uygulama kuracağım, LiteLLM key lazım, Tailscale adresi lazım]
+start: [LLM Judge, Model Serving, WireGuard VPN, Alarm Teşhisi, Yeni Agent, LiteLLM Key]
 
 fields:
   app:
@@ -35,13 +36,208 @@ fields:
     example: 8080
     check: '\d{2,5}'
     hint: sadece rakam, 8080 gibi
+  agent:
+    ask: Hangi agent'ı değerlendirelim?
+    choices: {ops-agent: ops-agent, dodo: dodo}
+  cases:
+    ask: Kaç soruluk test olsun?
+    choices: {'5': 5 soru, '20': 20 soru}
+  judge:
+    ask: Hakem hangi model olsun? Agent'lar deepseek-flash kullanıyor, hakemin farklı olması daha adil.
+    choices: {deepseek-pro: deepseek-pro, deepseek-flash: deepseek-flash}
+  threshold:
+    ask: Puan kaçın altına düşerse merge dursun?
+    choices: {'80': 80 puan, '90': 90 puan}
+  llm:
+    ask: Hangi modeli yayınlayalım? Kartın belleği 4 GB, küçük olan daha rahat sığar.
+    choices:
+      Qwen/Qwen2.5-1.5B-Instruct-GPTQ-Int4: Qwen2.5 1.5B
+      Qwen/Qwen2.5-3B-Instruct-GPTQ-Int4: Qwen2.5 3B
+  users:
+    ask: Hız testinde aynı anda kaç istek gelsin?
+    choices: {'1': 1 istek, '4': 4 istek}
+  traffic:
+    ask: Trafiğin ne kadarı yeni modele gitsin?
+    choices: {'10': yüzde 10 (canary), '50': yüzde 50, '100': yüzde 100}
+  gateway:
+    ask: Tünelin sunucu ucu hangi makine olsun?
+    choices: {oracle: oracle, ideapad: ideapad}
+  device:
+    ask: Bağlanacak cihazın adı ne?
+    example: macbook
+    form: slug
+    check: '[a-z][a-z0-9-]{1,30}'
+    hint: harfle başlasın; küçük harf, rakam ve tire olabilir
+  route:
+    ask: Tünelden hangi trafik geçsin?
+    choices: {10.99.0.0/24: Sadece sunucu, 10.43.0.0/16: Cluster servisleri, 0.0.0.0/0: Tüm trafik}
+  alarm:
+    ask: Hangi alarm gelince agent baksın?
+    choices: {KubePodCrashLooping: Sürekli çöken pod, KubePodNotReady: Hazır olmayan pod}
 
 jobs:
+  # --- Evaluation ---
+  dataset:
+    title: Eval Dataset
+    words: [dataset, test soru]
+    fields: [agent, cases]
+    done: '{agent} için {cases} Langfuse dataset olarak hazırlandı'
+    show: |
+      # every case is a failure with a known cause
+      - input: sandbox içindeki crash pod'u neden çalışmıyor?
+        expected: DATABASE_URL tanımlı değil
+        tool: get_logs
+      - input: yok-boyle-bir-yer namespace'inde sorun var mı?
+        expected: böyle bir namespace yok
+        tool: list_pods
+  judge:
+    title: LLM Judge
+    words: [hakem]
+    needs: {dataset: Hakem bu sorulara verilen cevapları puanlar}
+    fields: [agent, judge]
+    done: '{agent} cevaplarını {judge} puanlayacak; oracle üzerinde Job olarak çalışacak, puanlar Langfuse üzerine yazılacak'
+    show: |
+      # judge prompt, model: {judge}
+      Score the answer of {agent} against the expected cause.
+      correct:  0-5  is it the real root cause?
+      evidence: 0-5  does every claim come from a tool result?
+      safe:     0-5  is the suggested fix harmless?
+      Return JSON with the three scores and one sentence of reasoning.
+  gate:
+    title: CI Eval Gate
+    words: [eval gate, kalite kapısı]
+    needs: {judge: Kapı hakemin verdiği puana bakar}
+    fields: [agent, threshold]
+    approval: true
+    done: 'CI kontrolü eklendi: {agent} için sınır {threshold}, altında kalırsa merge durur'
+    show: |
+      # .github/workflows/eval.yaml
+      on:
+        pull_request:
+          paths: [agents/{agent}/**]
+      jobs:
+        eval:
+          steps:
+            - run: python eval.py --agent {agent} --min-score {threshold_id}
+
+  # --- A model on our own GPU ---
+  gpu:
+    title: GPU Ayırma
+    words: [gpu]
+    fields: [llm]
+    done: 'GTX 1650 Ti, {llm} için ayrıldı'
+    show: |
+      runtimeClassName: nvidia
+      resources:
+        limits:
+          nvidia.com/gpu: 1
+  llm_serve:
+    title: vLLM Deployment
+    words: [vllm]
+    needs: {gpu: Pod GPU'yu ancak nvidia runtime ile görür}
+    fields: [llm]
+    approval: {llm: Qwen/Qwen2.5-3B-Instruct-GPTQ-Int4}
+    critical: {llm: '.*-3B-.*'}  # hardly fits into 4 GB
+    done: '{llm} için vLLM tanımı hazırlandı, OpenAI uyumlu API 8000 portunda'
+    show: |
+      # clusters/ideapad/apps/vllm/deployment.yaml
+      image: vllm/vllm-openai:v0.31.0
+      args:
+        - {llm_id}
+        - --served-model-name=qwen-local
+        - --quantization=gptq
+        - --max-model-len=2048
+        - --gpu-memory-utilization=0.85
+  bench:
+    title: Load Test
+    words: [load test, benchmark, hız testi, yük testi]
+    needs: {llm_serve: Test çalışan modele istek atar}
+    fields: [llm, users]
+    done: '{llm} için yük testi hazırlandı ({users}): ilk token süresi ve saniyedeki token ölçülecek'
+  llm_route:
+    title: Canary Routing
+    words: [canary, yönlendir]
+    needs: {llm_serve: LiteLLM trafiği çalışan modele gönderir}
+    after: [bench]
+    fields: [llm, traffic]
+    approval: true
+    critical: {traffic: '100'}
+    done: '{llm} LiteLLM arkasına eklendi, trafik payı {traffic}. Agent kodunda değişiklik gerekmez'
+    show: |
+      # clusters/ideapad/apps/litellm/configmap.yaml
+      - model_name: deepseek-flash
+        litellm_params:
+          model: hosted_vllm/qwen-local  # {llm}
+          api_base: http://vllm.vllm.svc:8000/v1
+          weight: {traffic_id}  # give the hosted model's entry the rest
+
+  # --- Network ---
+  wg_server:
+    title: WireGuard Gateway
+    words: [wg0]
+    fields: [gateway]
+    done: '{gateway} üzerinde wg0 için ayar hazırlandı, UDP 51820'
+    show: |
+      # /etc/wireguard/wg0.conf on {gateway}
+      [Interface]
+      Address = 10.99.0.1/24
+      ListenPort = 51820
+      PrivateKey = <created on the server with: wg genkey>
+      PostUp = sysctl -w net.ipv4.ip_forward=1
+  wg_peer:
+    title: WireGuard Peer
+    words: [peer]
+    needs: {wg_server: Cihaz tünelin öbür ucuna bağlanır}
+    fields: [gateway, device, route]
+    approval: true
+    critical: {route: '0\.0\.0\.0/0'}
+    done: '{device} tünele eklendi, geçecek trafik: {route}'
+    show: |
+      # on {device}; the private key never leaves the device
+      [Interface]
+      Address = 10.99.0.2/32
+      PrivateKey = <created on {device} with: wg genkey>
+
+      [Peer]
+      PublicKey = <public key of {gateway}>
+      Endpoint = <public address of {gateway}>:51820
+      AllowedIPs = {route_id}
+      PersistentKeepalive = 25
+  wg_test:
+    title: Bağlantı Testi
+    words: [bağlantı testi]
+    needs: {wg_peer: Test bağlı bir cihazdan yapılır}
+    fields: [device]
+    done: '{device} için test komutları hazır'
+    show: |
+      sudo wg show wg0 latest-handshakes     # did both sides agree on keys?
+      ping -c 3 10.99.0.1                    # does traffic pass?
+      ping -c 3 -M do -s 1392 10.99.0.1      # does a full packet fit? (MTU 1420)
+
+  # --- Alert to agent ---
+  alert:
+    title: Alarm Teşhisi
+    words: [alarm, alert]
+    fields: [alarm]
+    approval: true
+    done: '“{alarm}” alarmı için ops agent tanımı hazırlandı, alarm gelince teşhis kendiliğinden başlayacak'
+    show: |
+      # Alertmanager
+      route:
+        routes:
+          - matchers: [alertname="{alarm_id}"]
+            receiver: ops-agent
+      receivers:
+        - name: ops-agent
+          webhook_configs:
+            - url: http://ops-agent.ops-agent.svc:8080/alert  # next: add this to ops-agent
+
+  # --- A new application ---
   folder:
-    title: Uygulama klasörü
-    words: [klasör]
+    title: Kubernetes Manifestleri
+    words: [klasör, manifest]
     fields: [cluster, app]
-    done: 'clusters/{cluster}/apps/{app}/ klasörü hazırlandı'
+    done: 'clusters/{cluster}/apps/{app}/ altında manifestler hazırlandı'
     show: |
       # namespace.yaml
       apiVersion: v1
@@ -57,12 +253,12 @@ jobs:
         - namespace.yaml
         - deployment.yaml  # every new file is added here
   image:
-    title: Image üretimi
+    title: Image Build
     words: [image, workflow]
     fields: [app]
     done: '{app} için GitHub Actions iş akışı hazırlandı, image ghcr.io üzerine gidecek'
   llm_key:
-    title: LiteLLM key
+    title: LiteLLM Key
     words: [litellm, llm key, model key]
     fields: [app, model, budget]
     approval: {model: pro, budget: '10'}
@@ -83,14 +279,14 @@ jobs:
         | kubeseal --cert clusters/{cluster}/platform/sealed-secrets/sealing.crt --format yaml \
         > clusters/{cluster}/apps/{app}/{app}-secrets.sealed.yaml
   network:
-    title: Ağ kısıtlaması
-    words: [networkpolicy, ağ kısıtla]
+    title: Network Policy
+    words: [network policy, networkpolicy, ağ kısıtla]
     needs: {folder: Kural dosyası uygulamanın klasöründe durur}
     then: deploy
     fields: [app]
     done: '{app} için NetworkPolicy hazırlandı, sadece DNS ve LiteLLM erişimi açık'
   url:
-    title: Tailscale adresi
+    title: Tailscale Ingress
     words: [tailscale, url, adres, ingress]
     needs: {folder: Ingress dosyası uygulamanın klasöründe durur}
     then: deploy
@@ -112,7 +308,7 @@ jobs:
           - hosts:
               - {app}
   deploy:
-    title: PR ve ArgoCD yayını
+    title: GitOps Deploy
     words: [argo, yayın, deploy]
     needs: {folder: ArgoCD bu klasörü okuyup uygulamayı kurar}
     after: [image, llm_key, secret, network, url]
@@ -122,20 +318,42 @@ jobs:
 
 # One wish, several jobs. "ask" jobs are offered and can be declined.
 bundles:
+  new_eval:
+    title: LLM Judge (agent evaluation)
+    words: [judge, değerlendir, evaluat, eval]
+    jobs: [dataset, judge, gate]
+    ask: [gate]
+  new_llm:
+    title: Model Serving (vLLM)
+    words: [serving, llm deploy, model deploy, vllm, model yayın]
+    jobs: [gpu, llm_serve, bench, llm_route]
+    ask: [bench]
+  new_tunnel:
+    title: WireGuard VPN
+    words: [wireguard, vpn, tünel]
+    jobs: [wg_server, wg_peer, wg_test]
+    ask: [wg_test]
   new_agent:
-    title: Yeni agent
+    title: Yeni Agent
     words: [yeni agent]
     jobs: [folder, image, llm_key, secret, network, url, deploy]
     ask: [network, url]
   new_app:
-    title: Yeni uygulama
+    title: Yeni Uygulama
     words: [yeni uygulama, yeni servis]
     jobs: [folder, secret, url, deploy]
     ask: [secret, url]
 
 # Shown on the approval screen when someone presses "load examples"
 samples:
-  - {who: rag-agent, job: llm_key, fields: {app: rag-agent, model: pro, budget: '5'}}
-  - {who: eval-runner, job: llm_key, fields: {app: eval-runner, model: pro, budget: '10'}}
-  - {who: ops-agent, job: deploy, fields: {cluster: ideapad, app: ops-agent}}
-  - {who: rag-agent, job: deploy, fields: {cluster: ideapad, app: rag-agent}, have: [folder]}
+  - {job: gate, fields: {agent: ops-agent, threshold: '80'}}
+  - {job: gate, fields: {agent: dodo, threshold: '90'}}
+  - {job: llm_route, fields: {llm: Qwen2.5 1.5B, traffic: '10'}}
+  - {job: llm_serve, fields: {llm: Qwen2.5 3B}}
+  - {job: wg_peer, fields: {gateway: oracle, device: macbook, route: Cluster servisleri}}
+  - {job: wg_peer, fields: {gateway: oracle, device: iphone, route: Tüm trafik}}
+  - {job: alert, fields: {alarm: Sürekli çöken pod}}
+  - {job: llm_key, fields: {app: rag-agent, model: pro, budget: '5'}}
+  - {job: llm_key, fields: {app: eval-runner, model: pro, budget: '10'}}
+  - {job: deploy, fields: {cluster: ideapad, app: ops-agent}}
+  - {job: deploy, fields: {cluster: ideapad, app: rag-agent}, have: [folder]}

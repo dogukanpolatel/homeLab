@@ -2,7 +2,7 @@
 
 name: THY
 title: Dodo Asistan
-start: [Yeni servis açacağım, Bitbucket repo lazım, ArgoCD tanımı istiyorum, Canlıya çıkacağım]
+start: [Yeni Servis, Bitbucket Repo, ArgoCD Tanımı, Canlı Deploy]
 
 fields:
   team:
@@ -45,29 +45,29 @@ fields:
 
 jobs:
   repo:
-    title: Bitbucket repo
+    title: Bitbucket Repo
     words: [repo, bitbucket]
     fields: [team, service]
     done: '{team}/{service} reposu açıldı, main dalı korumalı'
   access:
-    title: Repo yetkisi
+    title: Repo Yetkisi
     words: [yetki, erişim]
     needs: {repo: Yetki bir repoya verilir}
     fields: [service, members, role]
     done: '{service} reposunda {role} yetkisi verildi: {members}'
   pipeline:
-    title: CI pipeline
+    title: CI Pipeline
     words: [pipeline, build]
     needs: {repo: Pipeline kodu repodan alır}
     fields: [service, language]
     done: '{language} pipeline şablonu {service} reposuna eklendi'
   namespace:
-    title: Kubernetes namespace
+    title: Kubernetes Namespace
     words: [namespace]
     fields: [team]
     done: '{team} namespace açıldı, kaynak kotası tanımlandı'
   argocd:
-    title: ArgoCD tanımı
+    title: ArgoCD Tanımı
     words: [argo]
     needs:
       repo: ArgoCD manifestleri repodan okur
@@ -76,7 +76,7 @@ jobs:
     fields: [team, service]
     done: '{service} uygulaması ArgoCD üzerinde tanımlandı, test ortamına yayınlandı'
   url:
-    title: Servis adresi (URL)
+    title: Servis Adresi (URL)
     words: [url, adres, dns, ingress]
     needs: {argocd: Adres çalışan bir uygulamaya bağlanır}
     fields: [service, exposure]
@@ -84,7 +84,7 @@ jobs:
     critical: {exposure: dis}
     done: '{service} için adres tanımlandı'
   prod:
-    title: Canlı deploy
+    title: Canlı Deploy
     words: [canlı, prod, deploy]
     needs: {argocd: Canlıya çıkmadan önce test ortamında çalışmalı}
     fields: [service, version, change_no]
@@ -95,17 +95,17 @@ jobs:
 # One wish, several jobs. "ask" jobs are offered and can be declined.
 bundles:
   new_service:
-    title: Yeni servis
+    title: Yeni Servis
     words: [yeni servis, yeni proje, yeni uygulama, sıfırdan]
     jobs: [repo, access, pipeline, namespace, argocd, url]
     ask: [access, url]
 
 # Shown on the approval screen when someone presses "load examples"
 samples:
-  - {who: ayse.yilmaz, job: prod, fields: {service: fatura-api, version: 1.4.1, change_no: CHG12041}}
-  - {who: mehmet.kaya, job: prod, fields: {service: bildirim-api, version: 2.3.0, change_no: CHG12044}}
-  - {who: elif.demir, job: prod, fields: {service: rapor-api, version: 1.9.3, change_no: CHG12047}}
-  - {who: can.aydin, job: prod, fields: {service: profil-api, version: 3.2.1, change_no: CHG12052}}
-  - {who: zeynep.arslan, job: prod, fields: {service: arama-api, version: 4.0.0, change_no: CHG12055}}
-  - {who: burak.sahin, job: prod, fields: {service: belge-api, version: 1.2.0, change_no: CHG12058}, have: [argocd]}
-  - {who: elif.demir, job: url, fields: {service: rapor-api, exposure: dis}}
+  - {job: prod, fields: {service: fatura-api, version: 1.4.1, change_no: CHG12041}}
+  - {job: prod, fields: {service: bildirim-api, version: 2.3.0, change_no: CHG12044}}
+  - {job: prod, fields: {service: rapor-api, version: 1.9.3, change_no: CHG12047}}
+  - {job: prod, fields: {service: profil-api, version: 3.2.1, change_no: CHG12052}}
+  - {job: prod, fields: {service: arama-api, version: 4.0.0, change_no: CHG12055}}
+  - {job: prod, fields: {service: belge-api, version: 1.2.0, change_no: CHG12058}, have: [argocd]}
+  - {job: url, fields: {service: rapor-api, exposure: dis}}

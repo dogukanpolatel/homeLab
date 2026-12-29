@@ -122,11 +122,13 @@ def talk(desk, text):
         for answer, words in SHORT.items():
             if said in words:
                 return act(desk, answer)
-        # A plain value for the asked field needs no model
-        if step[0] == "field" and " " not in text.strip() and desk.clean(step[2], text):
+        # A plain value or one of the choices needs no model
+        plain = step[0] == "field" and (" " not in text.strip() or "choices" in desk.all_fields[step[2]])
+        if plain and desk.clean(step[2], text):
             return [desk.set_field(step[2], text)]
 
-    heard = understand(desk, text)
+    # The buttons on the first screen are known sentences
+    heard = by_key_words(desk, text) if text in desk.rules["start"] else understand(desk, text)
     if heard.get("problem"):
         return [diagnose(text)]
     lines = []

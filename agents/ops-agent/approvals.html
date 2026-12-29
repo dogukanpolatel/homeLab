@@ -119,7 +119,7 @@ function draw() {
       const row = el("label", "row"), what = el("div"), checks = el("div", "small checks");
       what.append(el("b", "", r.values));
       if (r.critical) what.append(el("span", "critical", "Kritik"));
-      what.append(el("div", "small", `${r.who}, ${r.minutes < 1 ? "az önce" : r.minutes + " dk önce"}`));
+      what.append(el("div", "small", r.minutes < 1 ? "az önce" : `${r.minutes} dk önce`));
       r.checks.forEach(c => checks.append(el("div", c.ok ? "ok" : "warn", (c.ok ? "✓ " : "! ") + c.text)));
       if (!r.checks.length) checks.append(el("div", "", "Ön koşulu yok"));
       const one = el("button", "", "Reddet"); one.type = "button";
